@@ -245,7 +245,9 @@ object Gallery {
                 MediaStore.Images.Media.DATE_ADDED + " DESC",
             )?.use { cursor ->
                 if (!cursor.moveToFirst()) return "There are no photos yet."
-                val id = cursor.getLong(cursor.getColumnIndex(projection[0]))
+                val column = cursor.getColumnIndex(projection[0])
+                if (column < 0) return "The gallery could not be read."
+                val id = cursor.getLong(column)
                 Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
             }
         } catch (t: Throwable) {

@@ -1,5 +1,6 @@
 package com.jarvis.assistant.device
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -30,6 +31,9 @@ class JarvisTileService : TileService() {
         tile.updateTile()
     }
 
+    // The deprecated Intent overload in the else branch is only reached below API 34,
+    // where the PendingIntent replacement (openFromTile34) does not exist yet.
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     override fun onClick() {
         val intent = Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
