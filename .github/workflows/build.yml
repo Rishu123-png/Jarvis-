@@ -135,6 +135,29 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee build.log
 
+      # Tagged builds must be genuinely signed (see -PrequireReleaseSigning below). When the
+      # four KEYSTORE_* secrets are configured, materialise the keystore and expose it under
+      # the JARVIS_KEYSTORE_* names app/build.gradle.kts already reads. Without the secrets
+      # this step is skipped and a tagged build fails loudly instead of debug-signing.
+      - name: Materialise release keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          {
+            echo "JARVIS_KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
+            echo "JARVIS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "JARVIS_KEY_ALIAS=$KEY_ALIAS"
+            echo "JARVIS_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "Release keystore materialised from secrets."
+
       - name: Build debug + release APKs
         run: |
           set -o pipefail
