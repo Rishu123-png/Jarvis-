@@ -106,6 +106,27 @@ jobs:
           ./gradlew --no-daemon --console=plain -PrequireShizuku=true -PrequireVoskModel=true $SIGNING_FLAG \
             assembleDebug assembleRelease assembleDebugAndroidTest 2>&1 | tee -a build.log
 
+      # Compile and test failures are usually buried in runner logs nobody opens. Echo the
+      # error lines as annotations instead, so the PR itself says what broke.
+      - name: Surface build errors
+        if: failure()
+        run: |
+          if [ -f build.log ]; then
+            grep -E "^e: |FAILED|What went wrong|error:" build.log | head -60 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+          fi
+          exit 0
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Android lint runs on debug and release variants. `abortOnError` is still off in
       # app/build.gradle.kts pending the first baseline (app/lint-baseline.xml) — but the step
       # is no longer continue-on-error, so a lint crash or a missing report fails the build,
