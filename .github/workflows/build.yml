@@ -51,8 +51,10 @@ jobs:
           # pick the plain platform-37 zip from the index (an -extNN revision if that is
           # all that is published), download it, and place it at platforms/android-37.
           curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
-          ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -u | grep -E '^platform-37(_r[0-9]+)?\.zip$' | head -1 || true)
-          [ -n "$ZIP" ] || ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -u | head -1 || true)
+          # Highest published 37.x revision wins: libraries in the 2026 set declare
+          # minCompileSdk 37.1/37.2, and a newer platform revision satisfies them all
+          # while compileSdk stays 37 (AGP reads the platform's own ApiLevel).
+          ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
           echo "Installing Android platform from $ZIP"
           curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
           mkdir -p /tmp/plat37 "$SDK_ROOT/platforms"
@@ -139,7 +141,7 @@ jobs:
         if: failure()
         run: |
           python3 - <<'PYEOF'
-          import pathlib
+          import pathlib, re
           log = pathlib.Path("build.log")
           if not log.is_file():
               raise SystemExit(0)
@@ -147,32 +149,33 @@ jobs:
           def emit(tag, text):
               text = text.replace("%", "%25").replace("\r", " ").replace("\n", " ")
               print(f"::error::{tag} {text}")
-          # 1. The whole "What went wrong" block first (annotation caps keep the head).
+          # 0. One-line AAR summary: every "Dependency 'X' requires ... version Y" compressed,
+          #    because GitHub caps stored annotations and the long form gets truncated.
+          text = "\n".join(lines)
+          pairs = re.findall(r"Dependency '([^']+)' requires .*?version ([0-9.]+)", text)
+          if pairs:
+              emit("AARSUMMARY", "; ".join(f"{name} -> {ver}" for name, ver in pairs[:20]))
+          m = re.search(r"(\d+) issues were found when checking AAR metadata", text)
+          if m:
+              emit("AARCOUNT", m.group(1))
+          # 1. The whole "What went wrong" block next (what fits under the cap).
           for i, line in enumerate(lines):
               if line.startswith("* What went wrong:"):
-                  for extra in lines[i:i + 80]:
+                  for extra in lines[i:i + 40]:
                       if extra.startswith("* Try:") or extra.startswith("BUILD FAILED"):
                           break
                       emit("CAUSE", extra)
                   break
-          # 2. AAR-metadata detail lines wherever they landed in the log.
-          shown = 0
-          for line in lines:
-              if "requires compileSdk" in line or "issues were found when checking AAR" in line:
-                  emit("AAR", line.strip())
-                  shown += 1
-                  if shown >= 25:
-                      break
-          # 3. Compiler errors / test failures, capped.
+          # 2. Compiler errors / test failures, capped.
           shown = 0
           for line in lines:
               if line.startswith("e: ") or "FAILED" in line or "AssertionError" in line:
                   emit("ERR", line.strip())
                   shown += 1
-                  if shown >= 20:
+                  if shown >= 15:
                       break
-          # 4. Log tail for whatever the patterns missed.
-          for line in lines[-20:]:
+          # 3. Log tail for whatever the patterns missed.
+          for line in lines[-15:]:
               emit("TAIL", line)
           PYEOF
           exit 0
