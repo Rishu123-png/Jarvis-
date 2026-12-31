@@ -46,16 +46,27 @@ jobs:
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          # PROBE (temporary): does Google's repository index itself contain an API-37
-          # platform, or is this sdkmanager blind to newer packages? One run answers it.
-          curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml || true
-          echo "::error::DIAG xmlbytes=$(wc -c < /tmp/repo.xml)"
-          echo "::error::DIAG apis=$(grep -oE 'platforms;android-[0-9]+' /tmp/repo.xml | sort -uV | tail -4 | tr '\n' ' ')"
-          echo "::error::DIAG p37count=$(grep -c 'platforms;android-37' /tmp/repo.xml || true) p37zip=$(grep -oE 'platform-[0-9]+[^"< ]*\.zip' /tmp/repo.xml | grep -E '^platform-37' | head -1 || true)"
-          echo "::error::DIAG p36zip=$(grep -oE 'platform-[0-9]+[^"< ]*\.zip' /tmp/repo.xml | grep -E '^platform-36' | head -1 || true)"
-          echo "::error::DIAG cmdtools=$(grep -oE 'commandlinetools-linux-[0-9]+_latest\.zip' /tmp/repo.xml | sort -u | tail -2 | tr '\n' ' ')"
-          echo "::error::DIAG probe-only run; real install follows once the answer is in"
-          exit 1
+          # API 37's platform exists in Google's repository index but this sdkmanager
+          # build does not list it on any channel, so install the platform zip directly:
+          # pick the plain platform-37 zip from the index (an -extNN revision if that is
+          # all that is published), download it, and place it at platforms/android-37.
+          curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
+          ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -u | grep -E '^platform-37(_r[0-9]+)?\.zip$' | head -1 || true)
+          [ -n "$ZIP" ] || ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -u | head -1 || true)
+          echo "Installing Android platform from $ZIP"
+          curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
+          mkdir -p /tmp/plat37 "$SDK_ROOT/platforms"
+          unzip -q /tmp/platform37.zip -d /tmp/plat37
+          INNER=$(find /tmp/plat37 -maxdepth 2 -name android.jar | head -1 | xargs -r dirname)
+          echo "Platform contents: $INNER"
+          rm -rf "$SDK_ROOT/platforms/android-37"
+          cp -r "$INNER" "$SDK_ROOT/platforms/android-37"
+          sdkmanager "platform-tools" 2>&1 | tail -2 || true
+          if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
+            echo "::error::platforms/android-37 install failed; zip contents were:"
+            find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
+            exit 1
+          fi
           # Build-tools exact versions come and go; never let the pin sink the build.
           # AGP downloads its own default if this one is absent.
           sdkmanager --channel=3 "build-tools;37.0.0" 2>&1 | tail -3 || echo "::warning::build-tools;37.0.0 not installed; AGP default will be used"
