@@ -182,7 +182,7 @@ jobs:
         run: |
           OUT="$GITHUB_STEP_SUMMARY"
           echo "## APK verification" >> "$OUT"
-          BT="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+          BT="$ANDROID_SDK_ROOT/build-tools/36.0.0"
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
             [ -f "$apk" ] || continue
             echo "== $apk"
