@@ -42,7 +42,8 @@ dependencies {
     compileOnly(libs.org.json)
 
     // The engine's own suite lives in engine/src/test so `:engine:testDebugUnitTest` means
-    // something on its own; CI runs it alongside the app suite (see tools/ci-build.sh).
+    // something on its own; CI runs it alongside the app suite because the root
+    // `testDebugUnitTest` invocation in .github/workflows/build.yml executes in every subproject.
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
 }
