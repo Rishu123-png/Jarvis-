@@ -48,9 +48,23 @@ workflows:
           ( yes | sdkmanager --licenses > /dev/null 2>&1 ) || true
           echo "licences handled"
       - name: Ensure SDK components
-        # Never fatal: Codemagic images already ship platform 34 and build-tools 34.
+        # The 37.1 platform comes from its zip directly: sdkmanager does not list
+        # android-37.1 (same limitation as GitHub CI — see build.yml). POSIX sh only.
         script: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          [ -n "$SDK" ] || { echo "ANDROID_SDK_ROOT/ANDROID_HOME unset; cannot install platform"; exit 1; }
+          curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
+          ZIP=$(grep -oE 'platform-37\.1[^"< ]*\.zip' /tmp/repo.xml | head -1 || true)
+          echo "Installing Android platform from $ZIP into $SDK/platforms/android-37.1"
+          curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
+          mkdir -p /tmp/plat37 "$SDK/platforms"
+          unzip -q /tmp/platform37.zip -d /tmp/plat37
+          INNER=$(find /tmp/plat37 -maxdepth 2 -name android.jar | head -1 | sed 's|/android\.jar$||')
+          rm -rf "$SDK/platforms/android-37.1" "$SDK/platforms/android-37"
+          cp -r "$INNER" "$SDK/platforms/android-37.1"
+          cp -r "$INNER" "$SDK/platforms/android-37"
+          sdkmanager "build-tools;37.0.0" > /dev/null 2>&1 || true
           echo "SDK components ready"
       - name: Repository guard and unit tests
         script: |
@@ -120,8 +134,23 @@ workflows:
           ( yes | sdkmanager --licenses > /dev/null 2>&1 ) || true
           echo "licences handled"
       - name: Ensure SDK components
+        # The 37.1 platform comes from its zip directly: sdkmanager does not list
+        # android-37.1 (same limitation as GitHub CI — see build.yml). POSIX sh only.
         script: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          [ -n "$SDK" ] || { echo "ANDROID_SDK_ROOT/ANDROID_HOME unset; cannot install platform"; exit 1; }
+          curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
+          ZIP=$(grep -oE 'platform-37\.1[^"< ]*\.zip' /tmp/repo.xml | head -1 || true)
+          echo "Installing Android platform from $ZIP into $SDK/platforms/android-37.1"
+          curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
+          mkdir -p /tmp/plat37 "$SDK/platforms"
+          unzip -q /tmp/platform37.zip -d /tmp/plat37
+          INNER=$(find /tmp/plat37 -maxdepth 2 -name android.jar | head -1 | sed 's|/android\.jar$||')
+          rm -rf "$SDK/platforms/android-37.1" "$SDK/platforms/android-37"
+          cp -r "$INNER" "$SDK/platforms/android-37.1"
+          cp -r "$INNER" "$SDK/platforms/android-37"
+          sdkmanager "build-tools;37.0.0" > /dev/null 2>&1 || true
           echo "SDK components ready"
       - name: Materialise keystore
         script: |

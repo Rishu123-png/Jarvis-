@@ -6,7 +6,8 @@ plugins {
     // the classpath with an unknown version") — the whole artifact has to be named up front.
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.kotlin.android) apply false
+    // No 'org.jetbrains.kotlin.android' declaration: AGP 9.0+ has Kotlin
+    // support built in, and the plugin errors when applied.
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.ksp) apply false
 }

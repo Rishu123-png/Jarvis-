@@ -1,5 +1,6 @@
 package com.jarvis.assistant.device
 
+import android.os.Build
 import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
@@ -71,12 +72,18 @@ object Biometrics {
         else -> "UNAVAILABLE"
     }
 
-    private fun codeFor(context: Context): Int = try {
-        val manager = context.getSystemService(BiometricManager::class.java)
-        manager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            ?: BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
-    } catch (t: Throwable) {
-        BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+    private fun codeFor(context: Context): Int {
+        // canAuthenticate(Authenticators) needs API 30; below that there is no sensor path to offer.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+        }
+        return try {
+            val manager = context.getSystemService(BiometricManager::class.java)
+            manager?.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                ?: BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+        } catch (t: Throwable) {
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
+        }
     }
 
     /**

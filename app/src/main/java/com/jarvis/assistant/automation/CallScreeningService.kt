@@ -187,6 +187,11 @@ internal object CallActions {
 
     /** Ends the ringing call. Needs ANSWER_PHONE_CALLS; says false honestly when refused. */
     fun endCall(context: Context): Boolean {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ANSWER_PHONE_CALLS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) return false
         val telecom = context.getSystemService(TelecomManager::class.java) ?: return false
         return try {
             telecom.endCall()

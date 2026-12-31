@@ -166,6 +166,11 @@ class WakeWordService : Service() {
 
     /** Voice-recognition source first (tuned for speech), plain microphone as the fallback. */
     private fun openMicrophone(): AudioRecord? {
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.RECORD_AUDIO,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) return null
         val minBuffer = try {
             AudioRecord.getMinBufferSize(
                 SAMPLE_RATE.toInt(),

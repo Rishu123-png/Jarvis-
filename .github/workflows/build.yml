@@ -44,11 +44,51 @@ jobs:
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
-          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/build-tools/34.0.0:$PATH"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools" 2>&1 | tail -5
+          # API 37's platform exists in Google's repository index but this sdkmanager
+          # build does not list it on any channel, so install the platform zip directly:
+          # pick the plain platform-37 zip from the index (an -extNN revision if that is
+          # all that is published), download it, and place it at platforms/android-37.
+          curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
+          # The 2026 Compose set declares minCompileSdk 37.1, so the plain 37.1 platform
+          # is the one to install (newer beta/ext revisions report ApiLevel 37.0 and do
+          # not satisfy it). Fall back to the highest 37.x if 37.1 ever disappears.
+          ZIP=$(grep -oE 'platform-37\.1[^"< ]*\.zip' /tmp/repo.xml | sort -uV | head -1 || true)
+          [ -n "$ZIP" ] || ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
+          MINOR=$(basename "$ZIP" | grep -oE '37\.[0-9]+' | head -1 || true)
+          [ -n "$MINOR" ] || MINOR=37.0
+          echo "Installing Android platform from $ZIP"
+          curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
+          mkdir -p /tmp/plat37 "$SDK_ROOT/platforms"
+          unzip -q /tmp/platform37.zip -d /tmp/plat37
+          INNER=$(find /tmp/plat37 -maxdepth 2 -name android.jar | head -1 | xargs -r dirname)
+          echo "Platform contents: $INNER"
+          rm -rf "$SDK_ROOT/platforms/android-37.1" "$SDK_ROOT/platforms/android-37"
+          cp -r "$INNER" "$SDK_ROOT/platforms/android-37.1"
+          cp -r "$INNER" "$SDK_ROOT/platforms/android-37"
+          sdkmanager "platform-tools" 2>&1 | tail -2 || true
+          # Some platform revisions ship source.properties without an ApiLevel key, in
+          # which case AGP falls back to the directory name (37.0) and the 37.1-required
+          # libraries still fail. Normalize both spellings to the zip's revision.
+          PROPS="$SDK_ROOT/platforms/android-37.1/source.properties"
+          [ -f "$PROPS" ] || : > "$PROPS"
+          grep -q '^ApiLevel=' "$PROPS" || echo "ApiLevel=$MINOR" >> "$PROPS"
+          grep -q '^AndroidVersion.ApiLevel=' "$PROPS" || echo "AndroidVersion.ApiLevel=$MINOR" >> "$PROPS"
+          if [ ! -f "$SDK_ROOT/platforms/android-37.1/android.jar" ]; then
+            echo "::error::platforms/android-37 install failed; zip contents were:"
+            find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
+            exit 1
+          fi
+          # Build-tools exact versions come and go; never let the pin sink the build.
+          # AGP downloads its own default if this one is absent.
+          sdkmanager --channel=3 "build-tools;37.0.0" 2>&1 | tail -3 || echo "::warning::build-tools;37.0.0 not installed; AGP default will be used"
+          BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/37* 2>/dev/null | sort -V | tail -1)
+          [ -n "$BT_DIR" ] || BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$BT_DIR:$PATH"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_BT=$BT_DIR" >> "$GITHUB_ENV"
 
       # Both build types are compiled: debug proves the app assembles, release proves the
       # signing fallback works so Codemagic's release workflow cannot fail on a missing keystore.
@@ -95,6 +135,37 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee build.log
 
+      # Tagged builds must be genuinely signed (see -PrequireReleaseSigning below). When the
+      # four KEYSTORE_* secrets are configured, materialise the keystore and expose it under
+      # the JARVIS_KEYSTORE_* names app/build.gradle.kts already reads. Without the secrets
+      # the materialise step is skipped and a tagged build fails loudly instead of
+      # debug-signing. (The secrets context cannot be used in an `if:` directly — hence the probe.)
+      - name: Check release keystore secrets
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"; else echo "configured=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Materialise release keystore
+        if: steps.keystore.outputs.configured == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+          {
+            echo "JARVIS_KEYSTORE_PATH=$RUNNER_TEMP/keystore.jks"
+            echo "JARVIS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "JARVIS_KEY_ALIAS=$KEY_ALIAS"
+            echo "JARVIS_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "Release keystore materialised from secrets."
+
       - name: Build debug + release APKs
         run: |
           set -o pipefail
@@ -111,11 +182,44 @@ jobs:
       - name: Surface build errors
         if: failure()
         run: |
-          if [ -f build.log ]; then
-            grep -E "^e: |FAILED|What went wrong|error:|AssertionError|expected|but was|at com\.jarvis|Caused by" build.log | head -80 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
-          fi
+          python3 - <<'PYEOF'
+          import pathlib, re
+          log = pathlib.Path("build.log")
+          if not log.is_file():
+              raise SystemExit(0)
+          lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+          def emit(tag, text):
+              text = text.replace("%", "%25").replace("\r", " ").replace("\n", " ")
+              print(f"::error::{tag} {text}")
+          # 0. One-line AAR summary: every "Dependency 'X' requires ... version Y" compressed,
+          #    because GitHub caps stored annotations and the long form gets truncated.
+          text = "\n".join(lines)
+          pairs = re.findall(r"Dependency '([^']+)' requires .*?version ([0-9.]+)", text, re.S)
+          if pairs:
+              emit("AARSUMMARY", "; ".join(f"{name} -> {ver}" for name, ver in pairs[:20]))
+          m = re.search(r"(\d+) issues were found when checking AAR metadata", text)
+          if m:
+              emit("AARCOUNT", m.group(1))
+          # 1. The whole "What went wrong" block next (what fits under the cap).
+          for i, line in enumerate(lines):
+              if line.startswith("* What went wrong:"):
+                  for extra in lines[i:i + 40]:
+                      if extra.startswith("* Try:") or extra.startswith("BUILD FAILED"):
+                          break
+                      emit("CAUSE", extra)
+                  break
+          # 2. Compiler errors / test failures, capped.
+          shown = 0
+          for line in lines:
+              if line.startswith("e: ") or "FAILED" in line or "AssertionError" in line:
+                  emit("ERR", line.strip())
+                  shown += 1
+                  if shown >= 15:
+                      break
+          # 3. Log tail for whatever the patterns missed.
+          for line in lines[-15:]:
+              emit("TAIL", line)
+          PYEOF
           exit 0
 
       - name: Upload build log
@@ -134,6 +238,33 @@ jobs:
       - name: Android lint
         run: ./gradlew --no-daemon --console=plain lintDebug lintRelease
 
+      # Findings below ERROR severity stay advisory until a generated baseline exists (see the
+      # lint block in app/build.gradle.kts), but an ERROR must fail the build where the PR can
+      # see it — as an annotation, not as a report nobody downloads.
+      - name: Lint error gate
+        run: |
+          python3 - <<'PYEOF'
+          import glob, sys
+          import xml.etree.ElementTree as ET
+          errors = []
+          warnings = 0
+          files = sorted(glob.glob("app/build/reports/lint-results-*.xml") + glob.glob("engine/build/reports/lint-results-*.xml"))
+          for path in files:
+              for issue in ET.parse(path).getroot().iter("issue"):
+                  severity = issue.get("severity")
+                  if severity == "Error":
+                      loc = issue.find("location")
+                      where = f"{loc.get('file')}:{loc.get('line')}" if loc is not None else "unknown location"
+                      errors.append(f"{where} [{issue.get('id')}] {issue.get('message')}")
+                  elif severity == "Warning":
+                      warnings += 1
+          for line in errors[:50]:
+              print(f"::error::{line}")
+          print(f"::warning::LINTTOTAL errors={len(errors)} warnings={warnings} files={len(files)}")
+          print(f"lint: {len(errors)} error(s) (blocking), {warnings} warning(s) (advisory)")
+          sys.exit(1 if errors else 0)
+          PYEOF
+
       - name: Upload lint report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -149,7 +280,7 @@ jobs:
         run: |
           OUT="$GITHUB_STEP_SUMMARY"
           echo "## APK verification" >> "$OUT"
-          BT="$ANDROID_SDK_ROOT/build-tools/34.0.0"
+          BT="${ANDROID_BT:-$ANDROID_SDK_ROOT/build-tools/37.0.0}"
           for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
             [ -f "$apk" ] || continue
             echo "== $apk"

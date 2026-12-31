@@ -78,7 +78,10 @@ object Whereabouts {
 
     /** The freshest location any provider already knows, without asking for a new fix. */
     fun lastKnown(context: Context): Fix? {
-        if (!hasPermission(context)) return null
+        // Inline ContextCompat checks (not hasPermission) so lint sees the guard at the calls.
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         val providers = try {
             manager.getProviders(true)
@@ -111,6 +114,9 @@ object Whereabouts {
     }
 
     private suspend fun requestFix(context: Context): Fix? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         val provider = when {
             manager.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER

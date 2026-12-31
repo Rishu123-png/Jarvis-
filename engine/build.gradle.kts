@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    // Kotlin support is built into AGP 9.0+, so there is deliberately no
+    // 'org.jetbrains.kotlin.android' alias here (applying it is an error).
 }
 
 /**
@@ -21,7 +22,13 @@ plugins {
  */
 android {
     namespace = "com.jarvis.assistant.engine"
-    compileSdk = 34
+    // Matches :app exactly, minor included: AGP 9 requires a consumer to compile
+    // against at least what its libraries were built with, and vice versa.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 29
@@ -32,9 +39,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    // No kotlinOptions block: AGP 9.0+ removed that DSL and derives the
+    // Kotlin jvmTarget from compileOptions above (17), which is what this
+    // block used to restate.
 }
 
 dependencies {
@@ -42,7 +49,8 @@ dependencies {
     compileOnly(libs.org.json)
 
     // The engine's own suite lives in engine/src/test so `:engine:testDebugUnitTest` means
-    // something on its own; CI runs it alongside the app suite (see tools/ci-build.sh).
+    // something on its own; CI runs it alongside the app suite because the root
+    // `testDebugUnitTest` invocation in .github/workflows/build.yml executes in every subproject.
     testImplementation(libs.junit)
     testImplementation(libs.org.json)
 }

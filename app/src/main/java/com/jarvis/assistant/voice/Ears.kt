@@ -1,5 +1,6 @@
 package com.jarvis.assistant.voice
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -41,6 +42,10 @@ class MicRecorder(
     val isRunning: Boolean get() = running
 
     /** Returns a human-readable reason when the microphone cannot start, or null on success. */
+    // RECORD_AUDIO belongs to the caller: VoiceController.hasMicrophone() gates every listening
+    // session, and a SecurityException from the AudioRecord constructor is caught below and
+    // turned into a reason string. Lint cannot see across that boundary, hence the narrow waiver.
+    @SuppressLint("MissingPermission")
     fun start(): String? {
         if (running) return null
 
