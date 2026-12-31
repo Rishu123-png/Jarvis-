@@ -109,7 +109,7 @@ class ArchiveTest {
     fun securityBucketsInAHandMadeFileAreDropped() {
         // An archive that claims to be ours but carries the PIN store or the lock state must
         // not be able to plant them: decode only ever returns allowlisted buckets.
-        val crafted = """{"format":"jarvis-archive","version":""" + Archive.VERSION + """},"buckets":{
+        val crafted = """{"format":"jarvis-archive","version":""" + Archive.VERSION + ""","buckets":{
             "jarvis_privacy":{"pin_hash":{"t":"s","v":"deadbeef"},"enabled":{"t":"b","v":true}},
             "jarvis_lockgate":{"locked":{"t":"b","v":false}},
             "jarvis_core":{"anything":{"t":"s","v":"planted"}},
