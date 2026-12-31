@@ -55,7 +55,8 @@ jobs:
           # minCompileSdk 37.1/37.2, and a newer platform revision satisfies them all
           # while compileSdk stays 37 (AGP reads the platform's own ApiLevel).
           ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
-          echo "Installing Android platform from $ZIP"
+          echo "::error::PLATZIP chosen=$ZIP"
+          echo "::error::PLATALL $(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tr '\n' ' ')"
           curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
           mkdir -p /tmp/plat37 "$SDK_ROOT/platforms"
           unzip -q /tmp/platform37.zip -d /tmp/plat37
@@ -64,6 +65,7 @@ jobs:
           rm -rf "$SDK_ROOT/platforms/android-37"
           cp -r "$INNER" "$SDK_ROOT/platforms/android-37"
           sdkmanager "platform-tools" 2>&1 | tail -2 || true
+          echo "::error::PLATAPI $(grep -E '^(ApiLevel|ExtensionLevel)' "$SDK_ROOT/platforms/android-37/source.properties" 2>/dev/null | tr '\n' ' ')"
           if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
             echo "::error::platforms/android-37 install failed; zip contents were:"
             find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
@@ -152,7 +154,7 @@ jobs:
           # 0. One-line AAR summary: every "Dependency 'X' requires ... version Y" compressed,
           #    because GitHub caps stored annotations and the long form gets truncated.
           text = "\n".join(lines)
-          pairs = re.findall(r"Dependency '([^']+)' requires .*?version ([0-9.]+)", text)
+          pairs = re.findall(r"Dependency '([^']+)' requires .*?version ([0-9.]+)", text, re.S)
           if pairs:
               emit("AARSUMMARY", "; ".join(f"{name} -> {ver}" for name, ver in pairs[:20]))
           m = re.search(r"(\d+) issues were found when checking AAR metadata", text)
