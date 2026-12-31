@@ -47,9 +47,8 @@ jobs:
           export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --list --channel=3 > /tmp/sdk-list.txt 2>&1 || true
-          echo "::error::DIAG sdk37count=$(grep -c 'platforms;android-37 ' /tmp/sdk-list.txt)"
-          grep 'platforms;android-37 ' /tmp/sdk-list.txt | head -2 | while IFS= read -r l; do echo "::error::DIAG37 ${l}"; done
-          grep 'platforms;android-36 ' /tmp/sdk-list.txt | head -1 | while IFS= read -r l; do echo "::error::DIAG36 ${l}"; done
+          echo "::error::DIAG c36=$(grep -c 'platforms;android-36 ' /tmp/sdk-list.txt || true) c37=$(grep -c 'platforms;android-37 ' /tmp/sdk-list.txt || true)"
+          echo "::error::DIAG maxplatforms=$(grep -oE 'platforms;android-[0-9]+' /tmp/sdk-list.txt | sort -u | tail -3 | tr '\n' ' ')"
           try_install() {
             label="$1"; shift
             if sdkmanager "$@" "platforms;android-37" "platform-tools" > /tmp/sdk-try.txt 2>&1; then
