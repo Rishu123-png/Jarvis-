@@ -166,8 +166,6 @@ object QuickControls {
         }
     }
 
-    fun hasMediaSession(context: Context): Boolean = activeController(context) != null
-
     fun mediaNowPlaying(context: Context): String? {
         val controller = activeController(context) ?: return null
         val metadata = controller.metadata ?: return null
@@ -213,9 +211,6 @@ object QuickControls {
             null
         }
     }
-
-    /** True when there is a media session JARVIS can drive. */
-    fun hasActiveMedia(context: Context): Boolean = activeController(context) != null
 
     fun skipNext(context: Context): Boolean = withController(context) {
         it.transportControls.skipToNext()

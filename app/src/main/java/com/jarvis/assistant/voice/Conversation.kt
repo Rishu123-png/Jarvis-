@@ -78,12 +78,6 @@ object Conversation {
         .getInt(KEY_TURNS, DEFAULT_TURNS)
         .coerceIn(MIN_TURNS, MAX_TURNS)
 
-    fun setMaxTurns(context: Context, turns: Int) {
-        prefs(context).edit()
-            .putInt(KEY_TURNS, turns.coerceIn(MIN_TURNS, MAX_TURNS))
-            .apply()
-    }
-
     // ---------------------------------------------------------------------------------------------
     // What he says to keep it open
     // ---------------------------------------------------------------------------------------------

@@ -50,6 +50,9 @@ import com.jarvis.assistant.automation.AccessibilityStatus
 import com.jarvis.assistant.automation.AutomationEngine
 import com.jarvis.assistant.automation.AutomationStore
 import com.jarvis.assistant.automation.AutomationTriggers
+import com.jarvis.assistant.automation.CallLogStore
+import com.jarvis.assistant.automation.CallSecretaryPrefs
+import com.jarvis.assistant.automation.decisionLabel
 import com.jarvis.assistant.automation.RoutineLinks
 import com.jarvis.assistant.automation.RunRecord
 import com.jarvis.assistant.automation.RunState
@@ -83,6 +86,7 @@ import com.jarvis.assistant.ui.components.rememberClock
 import com.jarvis.assistant.ui.components.rememberIsResumed
 import com.jarvis.assistant.ui.screens.AiSettingsScreen
 import com.jarvis.assistant.ui.screens.AppDrawerScreen
+import com.jarvis.assistant.ui.screens.CallSecretaryScreen
 import com.jarvis.assistant.ui.screens.AutomationEditorScreen
 import com.jarvis.assistant.ui.screens.ActivityScreen
 import com.jarvis.assistant.ui.screens.AutomationScreen
@@ -142,6 +146,7 @@ private const val ROUTE_ADVANCED = "advanced"
 private const val ROUTE_ACTIVITY = "activity"
 private const val ROUTE_KNOWLEDGE = "knowledge"
 private const val ROUTE_VAULT = "vault"
+private const val ROUTE_CALLS = "calls"
 
 /** Routes a shortcut or an intent extra may ask for. Anything else is ignored. */
 private val KNOWN_ROUTES =
@@ -478,6 +483,16 @@ fun JarvisApp(
         }
     }
 
+    // A jarvis://run/<id> link deferred by MainActivity (it arrives before this lock exists):
+    // it runs only from here, unlocked, where the confirmation card for any sensitive step is
+    // on screen. The effect re-keys on both, so a link arriving while already unlocked runs
+    // at once and one arriving while locked waits for the unlock.
+    LaunchedEffect(locked, startRoute) {
+        if (!locked) {
+            RoutineLinks.takePending()?.let { RoutineLinks.run(context, it) }
+        }
+    }
+
     // Opened from the bubble or the widget: arm the voice surface once.
     LaunchedEffect(voiceArmed) {
         if (voiceArmed) {
@@ -637,7 +652,7 @@ fun JarvisApp(
     }
 
     BackHandler(enabled = route != ROUTE_HOME) {
-        route = if (route == ROUTE_ADVANCED) ROUTE_SETTINGS else ROUTE_HOME
+        route = if (route == ROUTE_ADVANCED) ROUTE_SETTINGS else if (route == ROUTE_CALLS) ROUTE_ADVANCED else ROUTE_HOME
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -708,6 +723,14 @@ fun JarvisApp(
                     },
                     onOpenTerminal = { route = ROUTE_TERMINAL },
                     onOpenActivity = { route = ROUTE_ACTIVITY },
+                    callSecretaryEnabled = CallSecretaryPrefs.enabled(context),
+                    callSummaryLine = CallLogStore.last(context)?.let { entry ->
+                        val who = entry.name.ifBlank { entry.number.ifBlank { "Withheld" } }
+                        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                            .format(java.util.Date(entry.at))
+                        "$who · ${entry.decisionLabel()} · $time"
+                    },
+                    onOpenCallSecretary = { route = ROUTE_CALLS },
                 )
 
                 ROUTE_TERMINAL -> TerminalScreen(
@@ -724,6 +747,10 @@ fun JarvisApp(
                         }
                         route = ROUTE_SETTINGS
                     },
+                )
+
+                ROUTE_CALLS -> CallSecretaryScreen(
+                    onBack = { route = ROUTE_ADVANCED },
                 )
 
                 ROUTE_DRAWER -> AppDrawerScreen(
@@ -875,6 +902,7 @@ fun JarvisApp(
                         }
                     },
                     onOpenVault = { route = ROUTE_VAULT },
+                    onOpenCallSecretary = { route = ROUTE_CALLS },
                     onForgetMemory = {
                         scope.launch {
                             withContext(Dispatchers.IO) {
@@ -1218,6 +1246,14 @@ fun JarvisApp(
                     onOpenModule = { module -> route = module.id },
                     onOpenTerminal = { route = ROUTE_TERMINAL },
                     onOpenActivity = { route = ROUTE_ACTIVITY },
+                    callSecretaryEnabled = CallSecretaryPrefs.enabled(context),
+                    callSummaryLine = CallLogStore.last(context)?.let { entry ->
+                        val who = entry.name.ifBlank { entry.number.ifBlank { "Withheld" } }
+                        val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                            .format(java.util.Date(entry.at))
+                        "$who · ${entry.decisionLabel()} · $time"
+                    },
+                    onOpenCallSecretary = { route = ROUTE_CALLS },
                 )
             }
         }

@@ -14,14 +14,12 @@ import androidx.compose.ui.graphics.Color
 val VoidBlack = Color(0xFF03070D)
 val DeepNavy = Color(0xFF091421)
 val PanelNavy = Color(0xFF0B1929)
-val PanelRaised = Color(0xFF102236)
 val HairLine = Color(0xFF162A3E)
 
 // Accents
 val ElectricCyan = Color(0xFF16C8FF)
 val IceBlue = Color(0xFF8BEAFF)
 val CyanDeep = Color(0xFF0A7FA8)
-val CyanGhost = Color(0x1F16C8FF)
 
 // Signals
 val AlertRed = Color(0xFFFF465C)

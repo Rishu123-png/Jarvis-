@@ -22,7 +22,7 @@ object ConditionEvaluator {
 
     data class Evaluation(val passed: Boolean, val describe: String)
 
-    fun evaluate(context: Context, condition: Condition): Evaluation = try {
+    fun evaluate(context: Context, condition: Condition, caller: CallerInfo? = null): Evaluation = try {
         when (condition.type) {
             ConditionType.BATTERY_BELOW -> {
                 val threshold = condition.param.toIntOrNull() ?: 20
@@ -110,6 +110,36 @@ object ConditionEvaluator {
                 val interactive = power(context)?.isInteractive ?: false
                 Evaluation(interactive, if (interactive) "screen on" else "screen off")
             }
+
+            // Caller conditions only mean something while a call routine is running; anywhere
+            // else they are honestly false rather than guessed.
+            ConditionType.CALLER_KIND -> {
+                val c = caller
+                if (c == null) {
+                    Evaluation(false, "no call in progress")
+                } else {
+                    val kind = when {
+                        c.isStarred -> "starred"
+                        c.isContact -> "contact"
+                        else -> "unknown"
+                    }
+                    val want = condition.param.trim().lowercase()
+                    Evaluation(want == kind || want == "any", "caller is $kind")
+                }
+            }
+
+            ConditionType.CALLER_MATCHES -> {
+                val c = caller
+                val needle = condition.param.trim()
+                if (c == null || needle.isEmpty()) {
+                    Evaluation(false, "no call to match")
+                } else {
+                    val digits = needle.filter { it.isDigit() }
+                    val hit = c.displayName.contains(needle, ignoreCase = true) ||
+                        (digits.isNotEmpty() && c.number.contains(digits))
+                    Evaluation(hit, if (hit) "caller matches '$needle'" else "caller is not '$needle'")
+                }
+            }
         }
     } catch (t: Throwable) {
         Evaluation(false, "check failed: ${t.javaClass.simpleName}")
@@ -162,6 +192,9 @@ object ConditionEvaluator {
             }
 
             TriggerKind.BOOT -> Evaluation(true, "boot")
+
+            // Fired by the screening service at ring start; the polling watcher never sees it.
+            TriggerKind.INCOMING_CALL -> Evaluation(false, "fired by the screening service")
 
             // The calendar is a provider, so its read is a query and belongs to the watcher that can
             // suspend. Answering "not a state trigger" here is honest: this function looks at the

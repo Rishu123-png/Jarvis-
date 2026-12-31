@@ -11,7 +11,6 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Mic
-import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,8 +121,6 @@ object HudModules {
             isLive = true,
         ),
     )
-
-    val terminalIcon: ImageVector = Icons.Outlined.Radar
 
     fun byId(id: String?): HudModule? = all.firstOrNull { it.id == id }
 }

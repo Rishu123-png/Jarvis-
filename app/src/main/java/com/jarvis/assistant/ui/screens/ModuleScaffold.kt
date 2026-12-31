@@ -102,38 +102,3 @@ fun ModuleScaffold(
     }
 }
 
-/** Big, dimmed icon watermark used at the top of staged (not-yet-functional) screens. */
-@Composable
-fun StagedWatermark(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accent: Color,
-    label: String,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(84.dp)
-                .background(accent.copy(alpha = 0.06f), ChipShape)
-                .border(1.dp, accent.copy(alpha = 0.25f), ChipShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent.copy(alpha = 0.75f),
-                modifier = Modifier.size(34.dp),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = label,
-            style = HudType.label.copy(fontSize = 9.sp, letterSpacing = 2.4.sp),
-            color = accent.copy(alpha = 0.85f),
-        )
-    }
-}

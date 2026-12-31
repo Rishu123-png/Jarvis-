@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Paths the FileProvider may hand out, for exactly one purpose: opening a file the operator just
+  asked JARVIS to find (device/Files.kt). The provider is not exported and grants are per-URI on
+  the ACTION_VIEW intent for the tapped file only — nothing here is reachable by another app on
+  its own. External storage is whole because "find my aadhaar pdf" may live anywhere the
+  all-files walk can see; the grant, not this list, is what scopes access.
+-->
+<paths>
+    <external-path name="shared" path="." />
+    <files-path name="files" path="." />
+    <cache-path name="cache" path="." />
+</paths>

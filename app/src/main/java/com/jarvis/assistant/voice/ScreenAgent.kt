@@ -66,12 +66,35 @@ object ScreenAgent {
     )
 
     /**
+     * Labels whose press actually *does* something in the other party's world — sending,
+     * paying, deleting, allowing, posting. A press on one of these waits for [confirm] to say
+     * yes first, whoever asked for the task and whatever the screen content suggested: screen
+     * text is third-party input, and a message on screen saying "tap Send" must not be able to
+     * talk the loop into tapping it.
+     */
+    private val DANGEROUS_LABEL_WORDS = listOf(
+        "send", "pay", "buy", "purchase", "checkout", "delete", "remove", "uninstall",
+        "install", "allow", "approve", "transfer", "post", "publish", "share", "call",
+        "dial", "confirm",
+    )
+
+    /** True when pressing a control with this label could commit something hard to undo. */
+    internal fun isDangerousLabel(label: String): Boolean {
+        val text = label.lowercase(Locale.US)
+        return DANGEROUS_LABEL_WORDS.any { text.contains(it) }
+    }
+
+    /**
      * Runs the loop. Returns null on success, or a human-readable reason it stopped.
      * [onEvent] is called for each action so the card can show the work as it happens.
+     * [confirm] is asked before an irreversible-feeling press (see [isDangerousLabel]), before
+     * any coordinate tap, and before locking the screen; it defaults to refusing, so a caller
+     * that wires no confirmation gets the safe behaviour rather than the trusting one.
      */
     suspend fun run(
         context: Context,
         goal: String,
+        confirm: suspend (String) -> Boolean = { false },
         onEvent: (Event) -> Unit,
     ): String? {
         if (!AccessibilityStatus.isServiceEnabled(context)) {
@@ -119,20 +142,40 @@ object ScreenAgent {
                 }
 
                 "press" -> {
-                    val target = decision.param
+                    val target = decision.param.trim()
                     if (target.isBlank()) return "It tried to press nothing."
-                    onEvent(Event("PRESS ${target.uppercase(Locale.US).take(22)}", decision.say.take(48)))
-                    if (!JarvisAccessibilityService.pressLoose(target)) {
-                        // The label was on screen a moment ago. Try the exact control by id before
-                        // calling it a miss: labels are ambiguous, resource ids are not.
-                        val byId = StepReflection.retryTarget(target, items)
-                        if (byId == null || !JarvisAccessibilityService.pressLoose(byId)) {
-                            return "I could not find \"$target\" on screen."
-                        }
-                        history.add("pressed \"$target\" by id")
-                    } else {
-                        history.add("pressed \"$target\"")
+                    // The promised boundary, now enforced: a press may only name something the
+                    // observation actually contained — a label, or an id from that observation.
+                    // A model (or screen content steering it) inventing a target is refused here
+                    // rather than loose-matched against whatever the screen holds by press time.
+                    val byLabel = items.firstOrNull { it.label.equals(target, ignoreCase = true) }
+                    val byIdItem = items.firstOrNull {
+                        it.viewId.equals(target, ignoreCase = true) ||
+                            it.viewId.endsWith("/$target")
                     }
+                    if (byLabel == null && byIdItem == null) {
+                        return "It tried to press \"$target\", which was not on the screen I read."
+                    }
+                    if (isDangerousLabel(target) && !confirm(target)) {
+                        onEvent(Event("STOPPED", "Not confirmed: $target".take(48)))
+                        return "Stopped before pressing \"$target\": it was not confirmed."
+                    }
+                    onEvent(Event("PRESS ${target.uppercase(Locale.US).take(22)}", decision.say.take(48)))
+                    var pressed = false
+                    if (byLabel != null) {
+                        pressed = JarvisAccessibilityService.pressLoose(target)
+                        if (!pressed) {
+                            // The label was on screen a moment ago. Try the exact control by id
+                            // before calling it a miss: labels are ambiguous, resource ids are not.
+                            val byId = StepReflection.retryTarget(target, items)
+                            pressed = byId != null && JarvisAccessibilityService.pressLoose(byId)
+                        }
+                        if (pressed) history.add("pressed \"$target\"")
+                    } else if (byIdItem != null) {
+                        pressed = JarvisAccessibilityService.pressByViewId(byIdItem.viewId)
+                        if (pressed) history.add("pressed \"$target\" by id")
+                    }
+                    if (!pressed) return "I could not find \"$target\" on screen."
                 }
 
                 "scroll" -> {
@@ -165,6 +208,18 @@ object ScreenAgent {
                 "tap" -> {
                     val point = ScreenMap.parsePoint(decision.param)
                         ?: return "It gave a tap position I could not read."
+                    val metrics = context.resources.displayMetrics
+                    if (point.first !in 0 until metrics.widthPixels ||
+                        point.second !in 0 until metrics.heightPixels
+                    ) {
+                        return "It gave a tap position outside the screen."
+                    }
+                    // A coordinate tap cannot be checked against the observed labels, so it is
+                    // always confirmed — the operator hears where, and a stray coordinate from a
+                    // misreading model (or an OCR frame) cannot silently land on Send.
+                    if (!confirm("tap at ${point.first},${point.second}")) {
+                        return "Stopped before that tap: it was not confirmed."
+                    }
                     onEvent(Event("TAP ${point.first},${point.second}", decision.say.take(48)))
                     if (!JarvisAccessibilityService.tapAt(point.first, point.second)) {
                         return "The tap was refused."
@@ -184,6 +239,9 @@ object ScreenAgent {
 
                 "global" -> {
                     val key = decision.param.ifBlank { "back" }
+                    if (key.equals("lock", ignoreCase = true) && !confirm("lock the screen")) {
+                        return "Stopped before locking the screen: it was not confirmed."
+                    }
                     onEvent(Event("SYSTEM ${key.uppercase(Locale.US).take(18)}", decision.say.take(48)))
                     if (!performGlobal(key)) return "The system gesture \"$key\" failed."
                     history.add("system $key")

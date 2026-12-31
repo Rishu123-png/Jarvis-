@@ -41,6 +41,9 @@ object Privacy {
     /** First lockout. Each further round of wrong guesses doubles it, capped at five minutes. */
     private const val LOCKOUT_MS = 30_000L
 
+    // Every write in this file commits synchronously, unlike the app's usual apply(): the PIN
+    // itself and the lockout counter are security state, and an async write lost to a process
+    // kill would silently reset the guess counter (or lose a just-set PIN).
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -62,7 +65,7 @@ object Privacy {
             .putBoolean(KEY_ENABLED, true)
             .remove(KEY_FAILS)
             .remove(KEY_LOCKED_UNTIL)
-            .apply()
+            .commit()
         return null
     }
 
@@ -103,11 +106,11 @@ object Privacy {
             val wait = (LOCKOUT_MS * (1 shl (round - 1).coerceIn(0, 4))).coerceAtMost(5 * 60_000L)
             editor.putLong(KEY_LOCKED_UNTIL, System.currentTimeMillis() + wait)
         }
-        editor.apply()
+        editor.commit()
     }
 
     private fun clearFailures(context: Context) {
-        prefs(context).edit().remove(KEY_FAILS).remove(KEY_LOCKED_UNTIL).apply()
+        prefs(context).edit().remove(KEY_FAILS).remove(KEY_LOCKED_UNTIL).commit()
     }
 
     private fun verifyUnthrottled(context: Context, pin: String): Boolean {
@@ -140,7 +143,7 @@ object Privacy {
             .remove(KEY_SALT)
             .remove(KEY_HASH)
             .putBoolean(KEY_ENABLED, false)
-            .apply()
+            .commit()
     }
 
     private fun derive(pin: String, salt: ByteArray): ByteArray? = try {

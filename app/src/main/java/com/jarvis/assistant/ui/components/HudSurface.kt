@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -42,6 +43,12 @@ import com.jarvis.assistant.ui.theme.TextMuted
  * The standard JARVIS panel: chamfered silhouette, hairline gradient border, machined corner
  * brackets, and an optional section header. Every screen is assembled from this primitive so
  * the HUD stays visually consistent.
+ *
+ * The fill is glass: a translucent diagonal gradient with a soft top-left sheen over the dark
+ * backdrop, so the grid and bloom breathe through faintly instead of the panel sitting on the
+ * screen like a sticker. Text stays on near-opaque navy stops — the glass is in the light, not
+ * in the legibility. [floatIndex] >= 0 opts this panel into the gentle floating-card bob (see
+ * [floatY]); the default is perfectly still, and most panels should stay that way.
  */
 @Composable
 fun HudPanel(
@@ -50,11 +57,15 @@ fun HudPanel(
     accent: Color = ElectricCyan,
     trailing: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    floatIndex: Int = -1,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val floatModifier = if (floatIndex >= 0) Modifier.floatY(floatIndex) else Modifier
     Column(
         modifier = modifier
-            .background(Brush.verticalGradient(listOf(PanelNavy, DeepNavy)), PanelShape)
+            .floatModifier
+            .shadow(6.dp, PanelShape)
+            .background(glassBrush(), PanelShape)
             .border(1.dp, borderBrush(accent), PanelShape)
             .drawWithCache {
                 onDrawWithContent {
@@ -95,6 +106,20 @@ fun HudPanel(
         content()
     }
 }
+
+/**
+ * The glass fill: mostly navy (so text stays honest), opened up with a white sheen at the
+ * top-left corner and a whisper of cyan at the bottom-right — the way light catches a sheet of
+ * dark glass. Diagonal by default (top-left to bottom-right).
+ */
+private fun glassBrush(): Brush = Brush.linearGradient(
+    colors = listOf(
+        Color.White.copy(alpha = 0.10f),
+        PanelNavy.copy(alpha = 0.78f),
+        DeepNavy.copy(alpha = 0.88f),
+        ElectricCyan.copy(alpha = 0.05f),
+    ),
+)
 
 private fun borderBrush(accent: Color): Brush = Brush.verticalGradient(
     listOf(
@@ -323,38 +348,6 @@ fun HudMeter(
                 )
             }
         }
-    }
-}
-
-/** A slim animated "scan" line sweeping down a container. */
-@Composable
-fun ScanlineOverlay(
-    modifier: Modifier = Modifier,
-    progress: Float,
-    color: Color = ElectricCyan,
-) {
-    androidx.compose.foundation.Canvas(modifier = modifier) {
-        val y = size.height * progress.coerceIn(0f, 1f)
-        val bandHeight = 46.dp.toPx()
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    color.copy(alpha = 0.10f),
-                    Color.Transparent,
-                ),
-                startY = y - bandHeight,
-                endY = y + bandHeight,
-            ),
-            size = Size(size.width, bandHeight * 2f),
-            topLeft = Offset(0f, y - bandHeight),
-        )
-        drawLine(
-            color = color.copy(alpha = 0.30f),
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 1f,
-        )
     }
 }
 

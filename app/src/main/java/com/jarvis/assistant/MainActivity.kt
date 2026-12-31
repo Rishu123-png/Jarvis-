@@ -2,7 +2,6 @@ package com.jarvis.assistant
 
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,11 +81,11 @@ class MainActivity : ComponentActivity() {
             ?.let { return it }
         val uri = intent?.data
         if (!RoutineLinks.handles(uri)) return null
-        val ran = RoutineLinks.run(this, RoutineLinks.idFrom(uri))
-        if (!ran) {
-            Toast.makeText(this, "That routine is gone, or switched off.", Toast.LENGTH_LONG).show()
-        }
-        // The board, either way: if it ran, the operator should be able to watch it.
+        // Deliberately not run here: this point is before the privacy lock is drawn, so executing
+        // now would run a routine behind the operator's PIN on nothing more than an incoming
+        // link. The id is deferred and the unlocked shell runs it (RoutineLinks.takePending),
+        // where a confirmation for any sensitive step can actually be seen and answered.
+        RoutineLinks.defer(RoutineLinks.idFrom(uri))
         return ROUTE_AUTOMATION
     }
 

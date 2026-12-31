@@ -109,6 +109,7 @@ fun PrivacyScreen(
     lockNoticeEnabled: Boolean,
     onToggleLockNotice: (Boolean) -> Unit,
     onBack: () -> Unit,
+    onOpenCallSecretary: () -> Unit,
 ) {
     var pinDraft by remember { mutableStateOf("") }
     var pinNote by remember { mutableStateOf<String?>(null) }
@@ -123,6 +124,12 @@ fun PrivacyScreen(
 
     val scope = rememberCoroutineScope()
     var archiveNote by remember { mutableStateOf<String?>(null) }
+    // An import waiting for its confirmation: the file's text plus exactly what restore would
+    // write. Nothing is restored until the operator reads this and taps RESTORE IT — a picked
+    // file is not consent, and a forwarded file may not be the file it claims to be.
+    var pendingImport by remember {
+        mutableStateOf<Pair<String, Pair<Archive.Summary, List<String>>>?>(null)
+    }
     // Reading a memory file and writing one are both disk work: never on the main thread, and the
     // note only comes back to the UI once the work is finished.
     val importer = rememberLauncherForActivityResult(
@@ -133,22 +140,24 @@ fun PrivacyScreen(
         } else {
             archiveNote = "Reading the file…"
             scope.launch {
-                val note = withContext(Dispatchers.IO) {
+                // Read (bounded — a picked file can be huge) and preview only. Restore waits
+                // for the explicit confirmation rendered under this panel.
+                val parsed = withContext(Dispatchers.IO) {
                     val text = try {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()
-                            ?.use { it.readText() }
+                        context.contentResolver.openInputStream(uri)
+                            ?.let { com.jarvis.assistant.data.Bodies.readTextBounded(it, MAX_IMPORT_CHARS) }
                     } catch (t: Throwable) {
                         null
                     }
-                    val summary = if (text == null) null else Archive.restore(context, text)
-                    if (summary == null) {
-                        "That file is not a JARVIS memory file, so nothing was changed."
-                    } else {
-                        "Restored ${summary.keys} entries. Open a screen again to see them."
-                    }
+                    text?.let { raw -> Archive.preview(raw)?.let { raw to it } }
                 }
-                archiveNote = note
-                learnedCards = Knowledge.count(context)
+                if (parsed == null) {
+                    pendingImport = null
+                    archiveNote = "That file is not a JARVIS memory file, so nothing was changed."
+                } else {
+                    pendingImport = parsed
+                    archiveNote = null
+                }
             }
         }
     }
@@ -841,7 +850,7 @@ fun PrivacyScreen(
                 }
                 KeypadKey("IMPORT") {
                     try {
-                        importer.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        importer.launch(arrayOf("application/json", "text/plain"))
                     } catch (t: Throwable) {
                         archiveNote = "No file picker is available on this phone."
                     }
@@ -850,6 +859,52 @@ fun PrivacyScreen(
             archiveNote?.let { line ->
                 Spacer(Modifier.height(8.dp))
                 Text(text = line, style = HudType.valueSmall, color = TextPrimary)
+            }
+            pendingImport?.let { (raw, preview) ->
+                val (summary, bucketNames) = preview
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "THIS FILE HOLDS ${summary.buckets} GROUPS, ${summary.keys} ENTRIES" +
+                        if (summary.skipped > 0) " (${summary.skipped} refused)" else "",
+                    style = HudType.valueSmall,
+                    color = TextPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = bucketNames.joinToString(", "),
+                    style = HudType.valueSmall,
+                    color = TextMuted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Restoring merges this over what is here now. Your PIN, lock state and " +
+                        "AI key are never in the file and cannot be changed by it.",
+                    style = HudType.valueSmall,
+                    color = TextMuted,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KeypadKey("RESTORE IT") {
+                        pendingImport = null
+                        archiveNote = "Restoring…"
+                        scope.launch {
+                            val note = withContext(Dispatchers.IO) {
+                                val summary = Archive.restore(context, raw)
+                                if (summary == null) {
+                                    "That file is not a JARVIS memory file, so nothing was changed."
+                                } else {
+                                    "Restored ${summary.keys} entries. Open a screen again to see them."
+                                }
+                            }
+                            archiveNote = note
+                            learnedCards = Knowledge.count(context)
+                        }
+                    }
+                    KeypadKey("CANCEL") {
+                        pendingImport = null
+                        archiveNote = "Import cancelled. Nothing was changed."
+                    }
+                }
             }
         }
 
@@ -916,6 +971,27 @@ fun PrivacyScreen(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onOpenCallSecretary)
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "CALL SECRETARY",
+                style = HudType.value,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = ">",
+                style = HudType.value,
+                color = ElectricCyan,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+
         HudDivider(modifier = Modifier.padding(vertical = 4.dp))
 
         Text(
@@ -946,6 +1022,9 @@ private fun KeypadKey(label: String, onClick: () -> Unit) {
 }
 
 /** The next window length, cycling so one key covers every choice. */
+/** An import file larger than this is not a memory file JARVIS wrote; reading stops there. */
+private const val MAX_IMPORT_CHARS = 32_000_000
+
 private fun nextWindow(current: Long): Long =
     if (current + 3_000L > Conversation.MAX_WINDOW_MS) Conversation.MIN_WINDOW_MS
     else current + 3_000L

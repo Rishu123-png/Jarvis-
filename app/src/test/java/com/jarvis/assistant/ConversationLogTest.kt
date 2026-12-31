@@ -96,6 +96,27 @@ class ConversationLogTest {
     }
 
     @Test
+    fun retentionKeepsTheNewestLinesWithinBudget() {
+        val lines = (1..10).joinToString("\n") { "line-$it" }
+        val kept = ConversationLog.keepTailLines(lines, maxBytes = 20L)
+        // Each line plus its newline is at most 8 bytes here, so the budget holds a few of the
+        // newest — and never an older one at the expense of a newer.
+        val keptLines = kept.trim().split("\n")
+        assertTrue(keptLines.last() == "line-10")
+        assertTrue(keptLines.all { it.startsWith("line-") })
+        val bytes = kept.toByteArray(Charsets.UTF_8).size
+        assertTrue("kept $bytes bytes", bytes <= 20L + 8L)
+    }
+
+    @Test
+    fun retentionNeverDropsTheOnlyLine() {
+        val only = "x".repeat(100)
+        assertEquals("$only\n", ConversationLog.keepTailLines(only, maxBytes = 10L))
+        assertEquals("", ConversationLog.keepTailLines("", maxBytes = 10L))
+        assertEquals("", ConversationLog.keepTailLines("a\nb", maxBytes = 0L))
+    }
+
+    @Test
     fun corruptHabitStorageReadsAsEmpty() {
         assertTrue(ConversationLog.parseHabits("not json").isEmpty())
         assertTrue(ConversationLog.parseHabits(null).isEmpty())

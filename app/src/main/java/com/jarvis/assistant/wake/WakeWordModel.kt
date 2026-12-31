@@ -1,6 +1,7 @@
 package com.jarvis.assistant.wake
 
 import android.content.Context
+import com.jarvis.assistant.data.UrlGuard
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -25,6 +26,15 @@ object WakeWordModel {
 
     /** Roughly the archive size, used only to show a percentage when the server omits a length. */
     private const val APPROX_BYTES = 41_000_000L
+
+    /**
+     * Hard ceilings for a debug-build download. The archive is ~41 MB and unpacks to a few
+     * hundred MB at most; anything past these is a wrong or hostile payload, not a model.
+     */
+    private const val MAX_ARCHIVE_BYTES = 120L * 1024L * 1024L
+    private const val MAX_UNPACKED_BYTES = 400L * 1024L * 1024L
+    private const val MAX_ENTRIES = 10_000
+    private const val MAX_REDIRECTS = 5
 
     private fun root(context: Context): File = File(context.filesDir, "wake-models")
 
@@ -111,52 +121,95 @@ object WakeWordModel {
 
     /** Returns null on success, or a failure reason. */
     private fun download(target: File, onProgress: (Int) -> Unit): String? {
-        val connection = (URL(URL).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-        }
-        try {
-            if (connection.responseCode !in 200..299) {
-                return "The voice model server answered ${connection.responseCode}."
+        var current = URL
+        var hops = 0
+        while (true) {
+            if (!UrlGuard.isAllowed(current, UrlGuard.Mode.PUBLIC)) {
+                return "The voice model address was refused."
             }
-            val total = connection.contentLengthLong.takeIf { it > 0 } ?: APPROX_BYTES
-            var done = 0L
-            var lastReported = -1
-            connection.inputStream.use { input ->
-                FileOutputStream(target).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        done += read
-                        val percent = ((done * 99) / total).toInt().coerceIn(0, 99)
-                        if (percent != lastReported) {
-                            lastReported = percent
-                            onProgress(percent)
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15_000
+                readTimeout = 30_000
+                // Manual hops, each re-validated above: a redirect must never land on the LAN.
+                instanceFollowRedirects = false
+            }
+            try {
+                val code = connection.responseCode
+                if (code in REDIRECT_CODES) {
+                    val next = UrlGuard.resolveRedirect(current, connection.getHeaderField("Location"))
+                    hops++
+                    if (next == null || hops > MAX_REDIRECTS) {
+                        return "The voice model server kept redirecting."
+                    }
+                    current = next
+                    continue
+                }
+                if (code !in 200..299) {
+                    return "The voice model server answered $code."
+                }
+                val total = connection.contentLengthLong.takeIf { it > 0 } ?: APPROX_BYTES
+                if (total > MAX_ARCHIVE_BYTES) {
+                    return "That download is far larger than the voice model should be."
+                }
+                var done = 0L
+                var lastReported = -1
+                connection.inputStream.use { input ->
+                    FileOutputStream(target).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            done += read
+                            if (done > MAX_ARCHIVE_BYTES) {
+                                return "That download is far larger than the voice model should be."
+                            }
+                            output.write(buffer, 0, read)
+                            val percent = ((done * 99) / total).toInt().coerceIn(0, 99)
+                            if (percent != lastReported) {
+                                lastReported = percent
+                                onProgress(percent)
+                            }
                         }
                     }
                 }
+                return if (target.length() > 0) null else "The download came back empty."
+            } finally {
+                connection.disconnect()
             }
-            return if (target.length() > 0) null else "The download came back empty."
-        } finally {
-            connection.disconnect()
         }
     }
 
-    /** Unpacks with a guard against entries that try to escape the target folder. */
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+
+    /**
+     * Unpacks with a guard against entries that try to escape the target folder, a zip bomb
+     * (total uncompressed size and entry count are capped), and links (entries are only ever
+     * written as plain files).
+     */
     private fun unzip(archive: File, into: File) {
         val rootPath = into.canonicalPath + File.separator
+        var totalBytes = 0L
+        var entries = 0
         ZipInputStream(archive.inputStream().buffered()).use { zip ->
             generateSequence { zip.nextEntry }.forEach { entry ->
+                entries++
+                require(entries <= MAX_ENTRIES) { "Archive has too many entries" }
                 val out = File(into, entry.name)
                 require(out.canonicalPath.startsWith(rootPath)) { "Unsafe path in archive" }
                 if (entry.isDirectory) {
                     out.mkdirs()
                 } else {
                     out.parentFile?.mkdirs()
-                    FileOutputStream(out).use { zip.copyTo(it) }
+                    FileOutputStream(out).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = zip.read(buffer)
+                            if (read < 0) break
+                            totalBytes += read
+                            require(totalBytes <= MAX_UNPACKED_BYTES) { "Archive unpacks too large" }
+                            output.write(buffer, 0, read)
+                        }
+                    }
                 }
                 zip.closeEntry()
             }

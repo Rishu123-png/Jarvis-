@@ -4,7 +4,7 @@ Living plan for J.A.R.V.I.S. — what is shipped, what is left, and what was bor
 [FRIDAY OS](https://github.com/Rishu123-png/friday-os) but **rebuilt natively** (JARVIS does not
 depend on that project, its backend, or its web layer).
 
-Last updated with **1.0.1 (versionCode 40)**.
+Last updated with **1.1.0 (versionCode 42)**.
 
 ---
 
@@ -17,7 +17,8 @@ Last updated with **1.0.1 (versionCode 40)**.
 | Notifications (listener, alerts panel, media) | Live |
 | Controls: torch, volume, media transport, system panels | Live |
 | Do Not Disturb — direct control after one grant | Live |
-| Automation: 63 action types (58 actions + 5 control-flow), 11 conditions, 13 triggers, VERIFY, AI authoring, run history, foreground watcher | Live |
+| Automation: 66 action types (61 actions + 5 control-flow), 13 conditions, 14 triggers, VERIFY, AI authoring, run history, foreground watcher | Live |
+| Call Secretary: screening service, silent spam reject, focus-hours decline-and-text, ON INCOMING CALL routines with caller conditions (answer-and-talk tier designed in `docs/CALL_SECRETARY.md`, deliberately not shipped) | Live (T1/T3) |
 | Intelligence: bring-your-own AI key, three wire formats, model discovery | Live |
 | Terminal: ~22 commands, offline where possible | Live |
 | ~~Instagram creator analytics~~ · ~~Connections (Instagram OAuth, Google Drive + Gmail)~~ | Removed |
@@ -46,7 +47,7 @@ Last updated with **1.0.1 (versionCode 40)**.
 | Phone's own lock, lock-screen line, language-aware replies | Live |
 | Calendar, contacts, voice notes, follow-ups, brief | Live |
 | **The brain**: local memory of people and facts, free conversation, small talk offline | Live |
-| Tests: 60 JVM suites and 553 tests over the pure logic, run in CI before the APKs | Live |
+| Tests: 60 JVM suites and 560 tests over the pure logic, run in CI before the APKs | Live |
 | Quick Settings tiles (open JARVIS, torch) | Live |
 | Reminders, screenshot action, subsystem health panel | Live |
 | Privacy lock (PBKDF2 PIN) + fingerprint/face shortcut, floating bubble, home-screen widget | Live |
@@ -122,15 +123,21 @@ notification, `Download/JARVIS`), translate through the operator's key.
   the operator turns on and can see (notification, microphone indicator). It never starts by itself.
 - **A JARVIS backend** — the app is the product; no server, no account, no sync.
 - **Telegram / MQTT bridges** — they need an account and a server token.
-- **Auto-sending SMS or calls** (SOS, call guard) — needs SMS permission and cannot be tested safely.
+- **Auto-answering calls and talking as the user** (Call Secretary talk tier) — needs the
+  default-dialer role and a device-proven audio route. The screening tier and the
+  operator-opted decline text shipped in 1.1.0; see `docs/CALL_SECRETARY.md`.
 - **Scraped or unofficial APIs** (WhatsApp linked-device, Instagram private endpoints) — they break on
   someone else's schedule and take the app's stability with them.
 
 ### Engineering debt
 
-- ~~No automated tests at all~~ — still true, and Phase A exists to fix it.
-- Version notes live in the README; a `CHANGELOG.md` would be cheaper to maintain.
-- `VoiceController` and `ScreenAgent` have grown into the two files most worth covering with tests.
+- ~~No automated tests at all~~ — fixed: 60 JVM suites run in CI before either APK. The gap that
+  remains is the Android-bound half (`IntentRouter`, `StepExecutor`, `VoiceController`,
+  `JarvisAccessibilityService`) — covered only by compilation and one instrumented launch test.
+- Version notes live in `CHANGELOG.md` now; the README's release checklist points here instead of
+  carrying its own history.
+- Lint is wired (debug + release, with a baseline file) but the first baseline has not been
+  generated yet — that needs a machine with the Android SDK, then `abortOnError = true`.
 
 ---
 

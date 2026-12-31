@@ -19,8 +19,6 @@ enum class VoicePhase {
     val isBusy: Boolean
         get() = this == LISTENING || this == THINKING || this == RUNNING
 
-    val isFinished: Boolean
-        get() = this == DONE || this == FAILED
 }
 
 /** One row inside the task card. */

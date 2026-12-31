@@ -39,6 +39,15 @@ object ConversationLog {
     private const val MAX_HABITS = 200
     private const val MIN_HABIT_COUNT = 3
 
+    /**
+     * Retention ceiling for the file itself. Without one the log grew forever: every read that
+     * scans lines (count, export, merge dedupe) got slower for the life of the install, and the
+     * archive grew with it. Past [MAX_BYTES] the oldest lines are compacted away, keeping the
+     * newest [COMPACT_KEEP_BYTES] — still years of daily conversation, and a bounded file.
+     */
+    const val MAX_BYTES = 8L * 1024L * 1024L
+    const val COMPACT_KEEP_BYTES = 4L * 1024L * 1024L
+
     private val lock = Any()
 
     data class Entry(
@@ -93,6 +102,27 @@ object ConversationLog {
         val lines = text.split('\n')
         val usable = if (startedMidFile) lines.drop(1) else lines
         return usable.mapNotNull { decodeLine(it) }.takeLast(limit)
+    }
+
+    /**
+     * The newest whole lines of [text] fitting in [maxBytes] UTF-8 bytes (plus a trailing
+     * newline). Pure, so the retention rule is testable without a device. A single line longer
+     * than the budget is kept anyway — dropping the newest exchange would be worse than a
+     * slightly oversize file.
+     */
+    fun keepTailLines(text: String, maxBytes: Long): String {
+        if (maxBytes <= 0L) return ""
+        val lines = text.split('\n').filter { it.isNotBlank() }
+        if (lines.isEmpty()) return ""
+        val kept = ArrayDeque<String>()
+        var bytes = 0L
+        for (index in lines.indices.reversed()) {
+            val lineBytes = lines[index].toByteArray(Charsets.UTF_8).size + 1L
+            if (kept.isNotEmpty() && bytes + lineBytes > maxBytes) break
+            kept.addFirst(lines[index])
+            bytes += lineBytes
+        }
+        return kept.joinToString("\n", postfix = "\n")
     }
 
     /** The lines in [incoming] that [existing] does not already hold, so a restore never doubles up. */
@@ -182,6 +212,14 @@ object ConversationLog {
                 false
             }
             if (!written) return
+            // Retention: checked on write, so the file can only overshoot by one line. The
+            // compaction itself is a tail read + atomic-ish rewrite, all under the same lock.
+            try {
+                val target = file(context)
+                if (target.length() > MAX_BYTES) compactLocked(context)
+            } catch (t: Throwable) {
+                // Retention must never lose the exchange just written.
+            }
             if (command && entry.title.isNotBlank()) {
                 try {
                     val hour = Calendar.getInstance().apply { timeInMillis = at }.get(Calendar.HOUR_OF_DAY)
@@ -260,10 +298,38 @@ object ConversationLog {
             val fresh = newLinesFor(existing, incoming)
             if (fresh.isNotEmpty()) {
                 target.appendText(fresh.joinToString(separator = "\n", postfix = "\n"), Charsets.UTF_8)
+                if (target.length() > MAX_BYTES) compactLocked(context)
             }
             fresh.size
         } catch (t: Throwable) {
             0
+        }
+    }
+
+    /**
+     * Rewrites the log keeping only the newest [COMPACT_KEEP_BYTES]. Caller must hold [lock].
+     * Reads at most the tail beyond the keep budget plus slack, so compaction cost stays bounded
+     * even if the file somehow grew far past the cap (e.g. a merge).
+     */
+    private fun compactLocked(context: Context) {
+        val target = file(context)
+        if (!target.isFile) return
+        val length = target.length()
+        val readBytes = minOf(length, COMPACT_KEEP_BYTES * 2)
+        val start = length - readBytes
+        val text = RandomAccessFile(target, "r").use { raf ->
+            raf.seek(start)
+            val bytes = ByteArray(readBytes.toInt())
+            raf.readFully(bytes)
+            String(bytes, Charsets.UTF_8)
+        }
+        val kept = keepTailLines(text, COMPACT_KEEP_BYTES)
+        val tmp = File(target.parentFile, "$FILE.compact")
+        tmp.writeText(kept, Charsets.UTF_8)
+        if (!tmp.renameTo(target)) {
+            // Rename failed (same-filesystem surprises): fall back to truncating in place.
+            target.writeText(kept, Charsets.UTF_8)
+            tmp.delete()
         }
     }
 

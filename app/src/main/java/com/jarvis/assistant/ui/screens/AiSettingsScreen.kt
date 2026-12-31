@@ -117,11 +117,20 @@ fun AiSettingsScreen(onBack: () -> Unit) {
             noteOk = true
         }
         scope.launch {
-            // Use the draft key if it has not been saved yet, otherwise the stored one.
+            // Use the draft key if it has not been saved yet, otherwise the stored one. A refused
+            // save stops here: listing models with the previously stored key would look like the
+            // new key worked.
             if (keyDraft.isNotBlank()) {
-                withContext(Dispatchers.IO) {
+                val saveError = withContext(Dispatchers.IO) {
                     AiKeyStore.save(context, provider, model, baseUrl, keyDraft)
                 }
+                if (saveError != null) {
+                    note = saveError
+                    noteOk = false
+                    fetchingModels = false
+                    return@launch
+                }
+                keyDraft = ""
                 current = withContext(Dispatchers.IO) { AiKeyStore.config(context) }
             }
             when (val result = AiClient.listModels(context)) {
@@ -158,11 +167,16 @@ fun AiSettingsScreen(onBack: () -> Unit) {
                     noteOk = false
                 }
             } else {
-                withContext(Dispatchers.IO) {
+                val error = withContext(Dispatchers.IO) {
                     AiKeyStore.updateConfig(context, provider, model, baseUrl)
                 }
-                note = "Saved. ${provider.label} · ${model.ifBlank { provider.defaultModel }}"
-                noteOk = true
+                if (error == null) {
+                    note = "Saved. ${provider.label} · ${model.ifBlank { provider.defaultModel }}"
+                    noteOk = true
+                } else {
+                    note = error
+                    noteOk = false
+                }
             }
             current = withContext(Dispatchers.IO) { AiKeyStore.config(context) }
             busy = false

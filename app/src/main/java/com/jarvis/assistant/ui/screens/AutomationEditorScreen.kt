@@ -98,7 +98,6 @@ private enum class Branch(val label: String) {
 private data class StepRef(val index: Int, val child: Branch = Branch.THEN)
 
 private data class StepPath(val containers: List<StepRef>, val index: Int) {
-    val childContainers: List<StepRef> get() = containers + StepRef(index, Branch.THEN)
 }
 
 private fun childSteps(step: WorkflowStep, branch: Branch): List<WorkflowStep> =

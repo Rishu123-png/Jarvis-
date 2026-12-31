@@ -359,35 +359,6 @@ object Creator {
     // Beyond the caption: what makes the reel itself work
     // ---------------------------------------------------------------------------------------------
 
-    /** The first-second checklist, in the order a viewer experiences it. */
-    fun reelChecklist(lang: Lang = Lang.HINGLISH): List<String> = when (lang.replyLang) {
-        Lang.HINGLISH -> listOf(
-            "Pehle 1\u20133 second mein hook \u2014 text aur awaaz dono",
-            "7\u201315 second sabse safe length, loop pe kaam kare",
-            "On-screen text chhota, ek line mein ek baat",
-            "Trending ya original audio \u2014 jaan-boojhkar chuno",
-            "Koi aur app ka watermark nahi",
-            "Aakhir mein ek hi CTA \u2014 save, share, ya comment",
-            "Pehle ghante ke comments ka jawab do",
-        )
-        Lang.HI -> listOf(
-            "पहले 1–3 सेकंड में हुक — टेक्स्ट और आवाज़ दोनों",
-            "7–15 सेकंड सबसे सुरक्षित लंबाई",
-            "ऑन-स्क्रीन टेक्स्ट छोटा, एक पंक्ति में एक बात",
-            "किसी और ऐप का वॉटरमार्क नहीं",
-            "अंत में एक ही CTA",
-        )
-        else -> listOf(
-            "Hook inside the first 1\u20133 seconds, in text and in sound",
-            "7\u201315 seconds is the safe length, and it should loop",
-            "Short on-screen text \u2014 one thought per line",
-            "Trending or original audio, chosen on purpose",
-            "No other app's watermark",
-            "One call to action at the end",
-            "Answer the first hour of comments",
-        )
-    }
-
     /**
      * When to post, from the operator's own numbers rather than a blog post.
      *

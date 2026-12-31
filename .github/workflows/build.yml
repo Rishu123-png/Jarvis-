@@ -8,24 +8,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     name: assembleDebug + assembleRelease
     runs-on: ubuntu-latest
+    # The only write this workflow needs is attaching APKs to a GitHub Release on a v* tag
+    # (softprops/action-gh-release below). It is granted to this job alone, never workflow-wide.
+    permissions:
+      contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       # Installed directly rather than via a marketplace action so the toolchain is explicit
       # and nothing depends on a third-party action's node runtime.
@@ -94,23 +98,29 @@ jobs:
       - name: Build debug + release APKs
         run: |
           set -o pipefail
-          ./gradlew --no-daemon --console=plain -PrequireShizuku=true -PrequireVoskModel=true \
+          SIGNING_FLAG=""
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            SIGNING_FLAG="-PrequireReleaseSigning=true"
+            echo "Tagged release: a missing keystore will fail this build rather than debug-sign it."
+          fi
+          ./gradlew --no-daemon --console=plain -PrequireShizuku=true -PrequireVoskModel=true $SIGNING_FLAG \
             assembleDebug assembleRelease assembleDebugAndroidTest 2>&1 | tee -a build.log
 
-      # Android lint has never been run over this codebase, so it starts as a report rather than a
-      # gate: `abortOnError` is off in app/build.gradle.kts and the HTML is uploaded for triage.
-      # Once the report is clean (or a baseline is committed), turn `abortOnError` back on, delete
-      # the line below, and lint joins the tests as something that can stop a release.
-      - name: Android lint (report only)
-        continue-on-error: true
-        run: ./gradlew --no-daemon --console=plain lintDebug
+      # Android lint runs on debug and release variants. `abortOnError` is still off in
+      # app/build.gradle.kts pending the first baseline (app/lint-baseline.xml) — but the step
+      # is no longer continue-on-error, so a lint crash or a missing report fails the build,
+      # and the HTML is uploaded either way for triage.
+      - name: Android lint
+        run: ./gradlew --no-daemon --console=plain lintDebug lintRelease
 
       - name: Upload lint report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lint-report
-          path: app/build/reports/lint-results-debug.html
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-release.html
           if-no-files-found: ignore
           retention-days: 30
 
@@ -196,7 +206,7 @@ jobs:
           echo "| jarvis-$VERSION-b$CODE-debug.apk | $VERSION-debug | $CODE |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload debug APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jarvis-debug-apk
           path: dist/*-debug.apk
@@ -204,7 +214,7 @@ jobs:
           retention-days: 30
 
       - name: Upload release APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: jarvis-release-apk
           path: dist/jarvis-*.apk
@@ -214,7 +224,7 @@ jobs:
       # The exact files a GitHub Release should carry. Both are attached automatically on a v* tag.
       - name: Attach APKs to the release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: "JARVIS ${{ env.VERSION }} · build ${{ env.CODE }}"
           body: |

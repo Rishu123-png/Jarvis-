@@ -1,7 +1,9 @@
 package com.jarvis.assistant.ai
 
 import android.content.Context
+import com.jarvis.assistant.data.Bodies
 import com.jarvis.assistant.data.CoreLink
+import com.jarvis.assistant.data.UrlGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -9,7 +11,6 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
-import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.net.URL
 
@@ -287,8 +288,10 @@ object AiClient {
             }
             val status = connection.responseCode
             if (status !in 200..299) {
-                val error = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                return status to error.take(MAX_ERROR_CHARS)
+                // Bounded: an error page can be arbitrarily large, and it is only quoted.
+                val error = connection.errorStream?.let { Bodies.readTextBounded(it, MAX_ERROR_CHARS) }
+                    ?: ""
+                return status to error
             }
             connection.inputStream.bufferedReader().use { reader ->
                 while (true) {
@@ -318,11 +321,6 @@ object AiClient {
     private var toolSupport: Boolean? = null
 
     fun toolsWorthTrying(): Boolean = toolSupport != false
-
-    /** Lets a caller that already knows (the core, say) skip the probe entirely. */
-    fun rememberToolSupport(supported: Boolean) {
-        toolSupport = supported
-    }
 
     // -----------------------------------------------------------------------------------------
     // The walk shared by both entry points
@@ -609,9 +607,10 @@ object AiClient {
             )
 
             AiWire.GEMINI -> Request(
-                url = "${baseUrl(credentials.config)}/models?pageSize=200&key=" +
-                    URLEncoder.encode(credentials.apiKey, "UTF-8"),
-                headers = emptyMap(),
+                url = "${baseUrl(credentials.config)}/models?pageSize=200",
+                // Header, not a ?key= query parameter: a key in a URL lands in server logs,
+                // proxies and any error the caller quotes back.
+                headers = mapOf("x-goog-api-key" to credentials.apiKey),
                 body = null,
             )
         }
@@ -697,6 +696,10 @@ object AiClient {
     private fun loadCredentials(context: Context): Credentials? {
         val config = AiKeyStore.config(context) ?: return null
         val apiKey = AiKeyStore.apiKey(context) ?: return null
+        // A custom base stored by an older build (or edited prefs) must not receive the decrypted
+        // key until it passes the same rule save() now applies. Refusing here makes every entry
+        // point fail closed with the usual "no key" message rather than leaking the secret.
+        if (!apiBaseAllowed(config)) return null
         return Credentials(config, apiKey)
     }
 
@@ -730,6 +733,15 @@ object AiClient {
         AiProvider.CUSTOM ->
             config.baseUrl.trim().trimEnd('/').ifBlank { DEFAULT_OPENAI_BASE }
     }
+
+    /**
+     * The last line of defence for a stored custom endpoint: even if a base URL was saved before
+     * validation existed (or written by an older build), a request carrying the API key is never
+     * sent somewhere [UrlGuard.isApiBaseAllowed] refuses. Named providers use fixed https bases
+     * and pass trivially.
+     */
+    private fun apiBaseAllowed(config: AiKeyStore.Config): Boolean =
+        !config.provider.needsBaseUrl || UrlGuard.isApiBaseAllowed(baseUrl(config))
 
     /**
      * One request, three dialects, and optionally the tool catalogue.
@@ -849,12 +861,12 @@ object AiClient {
                         )
                     }
                 }
-                val encodedKey = URLEncoder.encode(apiKey, "UTF-8")
                 // Gemini streams from a different method name, and only answers in SSE if told to.
-                val method = if (stream) ":streamGenerateContent?alt=sse&key=" else ":generateContent?key="
+                // The key rides in the x-goog-api-key header, never in the URL.
+                val method = if (stream) ":streamGenerateContent?alt=sse" else ":generateContent"
                 Request(
-                    url = "${baseUrl(credentials.config)}/models/$model$method$encodedKey",
-                    headers = emptyMap(),
+                    url = "${baseUrl(credentials.config)}/models/$model$method",
+                    headers = mapOf("x-goog-api-key" to apiKey),
                     body = root.toString(),
                 )
             }
@@ -950,8 +962,11 @@ object AiClient {
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            return code to text.take(MAX_ERROR_CHARS + MAX_REPLY_CHARS)
+            // Bounded read: the whole body is held in memory today, but a hostile or broken
+            // endpoint must not be able to OOM the app with a multi-gigabyte "reply" first.
+            val text = stream?.let { Bodies.readTextBounded(it, MAX_ERROR_CHARS + MAX_REPLY_CHARS) }
+                ?: ""
+            return code to text
         } finally {
             connection.disconnect()
         }

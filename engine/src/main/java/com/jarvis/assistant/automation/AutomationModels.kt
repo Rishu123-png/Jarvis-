@@ -31,6 +31,11 @@ enum class ActionType(
     COMPOSE_SMS("sms", "COMPOSE SMS", "Open the composer with a number filled in", ParamKind.TEXT, sensitive = true),
     CALL_CONTACT("call_contact", "CALL CONTACT", "Call a saved contact by name, e.g. Dad", ParamKind.TEXT, sensitive = true),
 
+    // ---- calls: fired by the screening service around a ringing call, see CallPolicy ----
+    ANNOUNCE_CALLER("announce_caller", "ANNOUNCE CALLER", "Speak who is calling, from the call context", ParamKind.TEXT),
+    DECLINE_CALL("decline_call", "DECLINE CALL", "Reject the ringing call", ParamKind.NONE, sensitive = true),
+    DECLINE_WITH_MESSAGE("decline_sms", "DECLINE + MESSAGE", "Decline and text the caller: message text", ParamKind.TEXT, sensitive = true),
+
     // ---- capture (JARVIS takes the frame itself; no shutter to press) ----
     CAPTURE_PHOTO("capture_photo", "TAKE PHOTO", "Take one photo and save it to Pictures/JARVIS", ParamKind.NONE, sensitive = true),
     OPEN_LAST_PHOTO("last_photo", "SHOW LAST PHOTO", "Open the newest photo in a gallery app", ParamKind.NONE),
@@ -115,8 +120,6 @@ enum class ActionType(
     companion object {
         fun fromId(id: String): ActionType? = entries.firstOrNull { it.id == id }
 
-        /** Everything that is an ordinary action, for pickers and the AI prompt. */
-        val leafActions: List<ActionType> get() = entries.filterNot { it.blocks }
     }
 }
 
@@ -157,10 +160,12 @@ enum class ConditionType(
     ALERTS_ABOVE("alerts_above", "ALERTS ABOVE", "count", "0"),
     APP_INSTALLED("app_installed", "APP INSTALLED", "package name", ""),
     SCREEN_ON("screen_on", "SCREEN IS ON", "no value"),
+    CALLER_KIND("caller_kind", "CALLER IS", "contact, unknown or starred", "contact"),
+    CALLER_MATCHES("caller_is", "CALL FROM", "name or number fragment", ""),
     ;
 
     val needsValue: Boolean
-        get() = this in setOf(BATTERY_BELOW, BATTERY_ABOVE, TIME_WINDOW, ALERTS_ABOVE, APP_INSTALLED)
+        get() = this in setOf(BATTERY_BELOW, BATTERY_ABOVE, TIME_WINDOW, ALERTS_ABOVE, APP_INSTALLED, CALLER_KIND, CALLER_MATCHES)
 
     companion object {
         fun fromId(id: String?): ConditionType? = entries.firstOrNull { it.id == id }
@@ -334,6 +339,11 @@ enum class TriggerKind(
         "When you leave a place",
         "lat,lon|metres|name",
     ),
+    INCOMING_CALL(
+        "incoming_call",
+        "ON INCOMING CALL",
+        "When a call comes in — fired by the call screening service",
+    ),
     ;
 
     val needsParam: Boolean get() = paramLabel != null
@@ -342,6 +352,9 @@ enum class TriggerKind(
 
     /** Fence triggers: the watcher compares a location with a circle, see [PlaceTrigger]. */
     val isPlace: Boolean get() = this == ARRIVE || this == LEAVE_PLACE
+
+    /** Call triggers are fired by the screening service at ring start, not by the polling watcher. */
+    val isCall: Boolean get() = this == INCOMING_CALL
 
     companion object {
         fun fromId(id: String?): TriggerKind =

@@ -60,6 +60,15 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
 
     <!--
+      Call secretary. SEND_SMS texts a stranger back in focus hours (operator opt-in, asked for
+      on the Call Secretary screen — never at install). ANSWER_PHONE_CALLS lets a DECLINE CALL
+      routine step end a ringing call. Screening itself (rejecting junk before the phone rings)
+      needs neither: it is the system's own response to the screening service below.
+    -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+
+    <!--
       Camera.
 
       Used by exactly one action — "take a photo" — and by nothing in the background. The capture
@@ -205,14 +214,17 @@
             <!--
               jarvis://run/<id> — one routine, from a link.
 
-              No custom host means no browser can claim it and no verification is needed: the scheme
-              is ours alone. This is how a routine reaches the phone from a shortcut, a widget, a
-              QR code or an automation app. Unknown ids open the board and say so; nothing runs.
+              Deliberately NOT browsable: a BROWSABLE filter lets any web page fire the link the
+              moment it loads, and this filter's whole job is to start a routine. Without it the
+              link still works from the operator's own shortcuts, widgets, Tasker actions and QR
+              codes (explicit intents don't need BROWSABLE), and MainActivity only defers the id —
+              the routine runs from the unlocked app shell, never behind the privacy lock.
+              Unknown ids open the board and say so; nothing runs. tools/guard.py fails the build
+              if BROWSABLE ever comes back on this scheme.
             -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="jarvis" android:host="run" />
             </intent-filter>
 
@@ -472,6 +484,38 @@
                 <action android:name="android.intent.action.SCREEN_ON" />
             </intent-filter>
         </receiver>
+
+        <!--
+          Opening a found file. The all-files walk yields raw paths, and a file:// URI handed to
+          another app throws FileUriExposedException from a targetSdk-24+ sender. This provider
+          turns a path into a grantable content:// URI instead; it is not exported, and a grant
+          exists only on the explicit ACTION_VIEW intent built for the tapped file.
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/provider_paths" />
+        </provider>
+        <!--
+          Call secretary screening. Once the operator makes JARVIS the screening app in system
+          settings, the platform asks this service who is calling before the phone rings; JARVIS
+          may cut junk silently or let it ring and fire ON INCOMING CALL routines. It never
+          answers a call. Off until enabled on the Call Secretary screen.
+        -->
+        <service
+            android:name=".automation.CallScreeningService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
     </application>
 
 </manifest>

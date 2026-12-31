@@ -178,36 +178,4 @@ object Nudges {
         return line
     }
 
-    /** The same brief as text, for the card, so sight and sound never disagree. */
-    suspend fun briefText(context: Context): String? {
-        val event = try {
-            CalendarBridge.next(context)
-        } catch (t: Throwable) {
-            null
-        }
-        val battery = try {
-            readBattery(context)
-        } catch (t: Throwable) {
-            null
-        }
-        return composeIn(
-            Facts(
-                nextEventTitle = event?.title,
-                nextEventMillis = event?.startMillis ?: 0L,
-                batteryPercent = battery?.percent ?: 100,
-                charging = battery?.isCharging ?: true,
-                unreadMessages = if (NotificationRepository.hasAccess(context)) {
-                    NotifyBrain.countUnreadMessages(context)
-                } else {
-                    0
-                },
-                steps = try {
-                    HealthLog.stepsToday(context)
-                } catch (t: Throwable) {
-                    null
-                },
-            ),
-            SpokenLanguage.last(context),
-        )
-    }
 }

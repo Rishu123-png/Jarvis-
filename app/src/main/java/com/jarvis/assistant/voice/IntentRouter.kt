@@ -2081,24 +2081,4 @@ object IntentRouter {
         12
     }
 
-    private suspend fun matchApp(context: Context, target: String): InstalledApp? {
-        val needle = target.lowercase(Locale.US).trim()
-        if (needle.isEmpty()) return null
-
-        val apps = try {
-            AppRepository.loadApps(context)
-        } catch (t: Throwable) {
-            return null
-        }
-
-        VoiceMemory.appAlias(context, needle)?.let { pkg ->
-            apps.firstOrNull { it.packageName == pkg }?.let { return it }
-        }
-
-        apps.firstOrNull { it.sortKey == needle }?.let { return it }
-        apps.firstOrNull { it.sortKey.startsWith(needle) }?.let { return it }
-        apps.firstOrNull { it.packageName.lowercase(Locale.US).startsWith("com.$needle") }?.let { return it }
-        apps.firstOrNull { it.sortKey.contains(needle) }?.let { return it }
-        return null
-    }
 }

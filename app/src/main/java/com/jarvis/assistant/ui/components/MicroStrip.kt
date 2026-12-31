@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,8 +46,19 @@ fun MicroStrip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(PanelNavy.copy(alpha = 0.55f), ChipShape)
-            .border(1.dp, ElectricCyan.copy(alpha = 0.14f), ChipShape)
+            // Glass to match HudPanel: a sheen at the top-left, navy underneath so the tiny
+            // readings stay legible, and a slightly firmer edge than the old flat navy.
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.10f),
+                        PanelNavy.copy(alpha = 0.50f),
+                        PanelNavy.copy(alpha = 0.62f),
+                    ),
+                ),
+                ChipShape,
+            )
+            .border(1.dp, ElectricCyan.copy(alpha = 0.22f), ChipShape)
             .padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,

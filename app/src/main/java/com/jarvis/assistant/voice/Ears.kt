@@ -6,6 +6,8 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import com.jarvis.assistant.ai.AiKeyStore
 import com.jarvis.assistant.ai.AiProvider
+import com.jarvis.assistant.data.Bodies
+import com.jarvis.assistant.data.UrlGuard
 import com.jarvis.assistant.wake.WakeCapture
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -245,6 +247,11 @@ object Whisper {
         )
 
         val url = "${baseUrl(config.provider, config.baseUrl)}/audio/transcriptions"
+        // The recording and the Bearer key go to this address; refuse a stored custom base that
+        // save() would no longer accept (http only to loopback, https otherwise) before sending.
+        if (!UrlGuard.isApiBaseAllowed(baseUrl(config.provider, config.baseUrl))) {
+            return@withContext Heard(error = "That transcription endpoint is not allowed.")
+        }
         val connection = try {
             (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -269,10 +276,10 @@ object Whisper {
             }
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = try {
-                stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                stream?.let { Bodies.readTextBounded(it, MAX_BODY) } ?: ""
             } catch (t: Throwable) {
                 ""
-            }.take(MAX_BODY)
+            }
 
             if (code !in 200..299) {
                 return@withContext Heard(error = explain(code, text, config.provider.label))

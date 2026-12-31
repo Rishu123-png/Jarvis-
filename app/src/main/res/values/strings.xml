@@ -3,7 +3,7 @@
     <string name="app_name">JARVIS</string>
     <string name="app_tagline">Just A Rather Very Intelligent System</string>
 
-    <string name="accessibility_service_description">JARVIS automation uses this access for two things only: performing navigation gestures (back, home, recents, notification shade, lock screen) and pressing a button whose label you typed yourself in a routine you created. It never reads your screen in the background, never records what you type, and never sends anything off the device. You can revoke it at any time in this screen.</string>
+    <string name="accessibility_service_description">With this access JARVIS can, when you ask it to: perform navigation and swipe gestures, press a button by its label, type text you dictate, and read the visible labels on screen to work out what you asked for. It does not read your screen in the background (only while a task you started is running), and password fields are never read or typed into. When you use the screen agent, the visible labels on screen — never anything from a password field — are sent to your configured AI provider (or your core) to decide the next step. You can revoke it at any time in this screen.</string>
 
     <string name="widget_description">JARVIS clock — tap to speak</string>
     <string name="shortcut_voice_short">Speak</string>

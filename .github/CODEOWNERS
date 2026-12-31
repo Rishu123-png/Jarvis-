@@ -1,0 +1,11 @@
+# Everything needs a maintainer's eye; security-sensitive paths need it on every change.
+* @Rishu123-png
+
+# Holds the AI key and the PIN. Changes here are reviewed against throwing the key away
+# silently, storing it in plaintext, or weakening the lockout.
+/app/src/main/java/com/jarvis/assistant/ai/AiKeyStore.kt @Rishu123-png
+/app/src/main/java/com/jarvis/assistant/device/Privacy.kt @Rishu123-png
+/app/src/main/java/com/jarvis/assistant/data/Archive.kt @Rishu123-png
+engine/src/main/java/com/jarvis/assistant/data/UrlGuard.kt @Rishu123-png
+/app/src/main/AndroidManifest.xml @Rishu123-png
+tools/guard.py @Rishu123-png

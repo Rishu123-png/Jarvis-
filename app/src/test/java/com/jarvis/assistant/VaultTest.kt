@@ -60,6 +60,20 @@ class VaultTest {
     }
 
     @Test
+    fun mergingAnArchiveAddsOnlyNewNotes() {
+        val existing = listOf(note("a", "already here", at = 10L))
+        val incoming = listOf(
+            note("a", "already here", at = 10L),
+            note("b", "from the backup", at = 20L),
+        )
+        val merged = Vault.mergeNotes(existing, incoming)
+        assertEquals(2, merged.size)
+        // Newest first, and re-importing the same backup adds nothing twice.
+        assertEquals("b", merged[0].id)
+        assertEquals(2, Vault.mergeNotes(merged, incoming).size)
+    }
+
+    @Test
     fun theCapsAreSane() {
         // A drawer, not a database: bounded so the screen and the file stay small.
         assertTrue(Vault.MAX_NOTES in 50..500)

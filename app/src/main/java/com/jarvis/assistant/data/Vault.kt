@@ -66,6 +66,24 @@ object Vault {
         return true
     }
 
+    /**
+     * Merges notes decoded from an archive into the drawer and returns how many were new.
+     * Deduplication is by id, so importing the same backup twice adds nothing the second time.
+     */
+    fun merge(context: Context, raw: String): Int {
+        val existing = notes(context)
+        val merged = mergeNotes(existing, decode(raw))
+        if (merged.size != existing.size) write(context, merged)
+        return merged.size - existing.size
+    }
+
+    /** Pure merge behind [merge]: existing notes win id collisions, newest first, capped. */
+    fun mergeNotes(existing: List<Note>, incoming: List<Note>): List<Note> {
+        val seen = existing.map { it.id }.toMutableSet()
+        val fresh = incoming.filter { seen.add(it.id) }
+        return (fresh + existing).sortedByDescending { it.at }.take(MAX_NOTES)
+    }
+
     fun clear(context: Context) {
         try {
             file(context).delete()

@@ -16,6 +16,10 @@ room = "2.6.1"
 # KSP is pinned to the Kotlin version (2.0.21) — the two must match exactly.
 ksp = "2.0.21-1.0.28"
 mlkitText = "16.0.1"
+# Native speech stack (Vosk) and its JNA bridge. AAR packaging, so app/build.gradle.kts applies
+# the "@aar" suffix to these versions rather than using the library aliases below directly.
+jna = "5.18.1"
+vosk = "0.3.75"
 junit = "4.13.2"
 orgJson = "20240303"
 testCore = "1.6.1"

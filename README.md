@@ -52,7 +52,7 @@
 **A family member who lives on your phone — not an assistant that waits for commands.**
 
 [![Build](https://github.com/Rishu123-png/Jarvis---Android-Version-/actions/workflows/build.yml/badge.svg)](https://github.com/Rishu123-png/Jarvis---Android-Version-/actions/workflows/build.yml)
-![Version](https://img.shields.io/badge/version-1.0.1-16C8FF?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.1.0-16C8FF?style=flat-square)
 ![Android](https://img.shields.io/badge/Android-10%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Tests](https://img.shields.io/badge/tests-60%20suites-48E5A2?style=flat-square)
@@ -863,11 +863,11 @@ on first launch, so an update does not lose it.
 | | |
 |---|---|
 | **Backend** | None of mine. No JARVIS server, no account, no sync. The optional core is your own machine, reached over your own cable. |
-| **Network** | Only: your own AI key's provider, one optional router for road distance, a URL you asked for, or the core you run yourself. The wake-word model is inside the APK — nothing is fetched to make "Hey Jarvis" work. |
+| **Network** | Only: your own AI key's provider (your custom endpoint must be https, or http on this phone only — the key is never sent over plaintext LAN), the weather and research lookups you ask for, one optional router for road distance, a URL you asked for, or the core you run yourself. When you use the screen agent, the visible labels on screen — never anything from a password field — go to that same provider/core to decide the next tap. Downloads and the model fallbacks refuse private/loopback addresses and re-validate every redirect. The wake-word model is inside the APK — nothing is fetched to make "Hey Jarvis" work. |
 | **Memory** | A preferences file on this phone. Read it in Advanced; wipe it with one key. |
 | **Keys** | Android Keystore (`AES/GCM`). Never in this repository. |
 | **Notifications** | Held in memory only, dropped when the listener disconnects. |
-| **Photo, microphone, screen** | Only while you are using the feature that needs them. |
+| **Photo, microphone, screen** | Only while you are using the feature that needs them. Password fields are never read into a screen observation, and editable fields contribute only their label, never what was typed. |
 | **Location** | Only if you use a place routine, or ask for a distance. The watcher reads the position the system already has, once a minute, while a fence routine is armed. The coordinates live in the routine on this phone. |
 
 Permissions are not hidden in a settings page nobody opens — *Advanced → ACCESS* lists every
@@ -877,7 +877,7 @@ capability, what it unlocks, and what breaks without it.
 
 ## Tests
 
-60 JVM suites and 553 tests, run before every APK in CI.
+60 JVM suites and 560 tests, run before every APK in CI.
 
 | Suite | Pins down |
 |---|---|
@@ -907,6 +907,10 @@ capability, what it unlocks, and what breaks without it.
 | `RoutineExportTest` | The share link carries the store's id · a history row survives its JSON · presets are well formed |
 | `StreamingReplyTest` | prose is spoken as it arrives, a routine is never spoken at all |
 | `SseTest` | reading OpenAI, Anthropic and Gemini streams, frame by frame |
+| `ArchiveTest` | restore writes only allowlisted buckets — never the PIN, lock or AI key · sets round-trip as sets · the import preview counts what would land |
+| `ConfirmPolicyTest` | calls/messages/writes/fetches/captures/screen-driving ask · shell asks for everything but the known switch-flips |
+| `ConversationLogTest` · `VaultTest` | retention keeps the newest lines within budget · merging an archive adds only new notes |
+| `UrlGuardTest` (`:engine`) | public fetches stay public-https · only operator-typed webhooks may touch the LAN · redirects resolve but still need judging · bounded reads stop at the cap |
 | `TimeFormatTest` · `VoiceParsingTest` · `JsonReplyTest` · `WavTest` · `WorkflowJsonTest` | the rest of the pure logic |
 
 ---
@@ -915,7 +919,7 @@ capability, what it unlocks, and what breaks without it.
 
 ```bash
 # 1. versionCode moves on every build; versionName moves only for a release.
-#    app/build.gradle.kts  →  versionCode = 40, versionName = "1.0.1"
+#    app/build.gradle.kts  →  versionCode = 42, versionName = "1.1.0"
 
 # 2. green CI on main
 gh run list --limit 1

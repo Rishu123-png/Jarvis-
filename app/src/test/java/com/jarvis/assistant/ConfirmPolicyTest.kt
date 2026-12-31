@@ -76,6 +76,35 @@ class ConfirmPolicyTest {
     }
 
     @Test
+    fun fetchingAndCapturingAndScreenDrivingAsk() {
+        // The unified line: anything that leaves the phone, captures, or drives another app's
+        // UI waits for a yes — the same step asked in a routine before, and now when spoken.
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.DOWNLOAD, "https://example.com/a.zip"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.WEBHOOK, "https://example.com/hook"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.DEEP_LINK, "intent:..."))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.CAPTURE_PHOTO, ""))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SCREENSHOT, ""))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.PRESS_TEXT, "Send"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.TYPE_TEXT, "hello"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.GLOBAL_ACTION, "lock"))
+    }
+
+    @Test
+    fun shellAsksForEverythingExceptTheKnownSwitchFlips() {
+        // Safe: the exact commands JARVIS itself issues, and read-only queries.
+        assertFalse(ConfirmPolicy.needsAsking(ActionType.SHELL, "svc wifi disable"))
+        assertFalse(ConfirmPolicy.needsAsking(ActionType.SHELL, "settings get global airplane_mode_on"))
+        assertFalse(ConfirmPolicy.needsAsking(ActionType.SHELL, "settings put system screen_brightness 120"))
+        assertFalse(ConfirmPolicy.needsAsking(ActionType.SHELL, "getprop ro.build.version.sdk"))
+        // Everything else asks — including ways around the old substring blocklist.
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SHELL, "rm -r -f /sdcard/Download"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SHELL, "svc power reboot"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SHELL, "settings put global airplane_mode_on 1; pm clear com.whatsapp"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SHELL, "echo hi && reboot"))
+        assertTrue(ConfirmPolicy.needsAsking(ActionType.SHELL, "ls /sdcard"))
+    }
+
+    @Test
     fun theFirstStepThatNeedsAskingIsFound() {
         val steps = listOf(
             PlannedStep(ActionType.TORCH_ON, "", "TORCH"),

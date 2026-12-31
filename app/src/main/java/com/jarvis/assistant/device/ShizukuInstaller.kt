@@ -5,11 +5,13 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
+import com.jarvis.assistant.data.UrlGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 /**
  * Installs the one app JARVIS cannot work without.
@@ -40,9 +42,26 @@ object ShizukuInstaller {
     /** Pinned release. Keep in step with the `shizukuVersion` in app/build.gradle.kts. */
     const val VERSION = "13.6.0"
     const val APK_BYTES = 2_571_773L
+
+    /**
+     * SHA-256 of the pinned release APK. The download fallback only hands a file to the installer
+     * when the size matches [APK_BYTES] exactly *and* this digest matches — the `PK` header check
+     * alone would accept any zip anybody served from a compromised redirect.
+     *
+     * Blank while the pin is being taken from a fresh release: the build-time fetch in
+     * app/build.gradle.kts verifies the same digest when it is set, and tools/guard.py checks
+     * that version, size and digest stay in step. Fill this in from the release asset's
+     * published checksum (or a local `sha256sum` of the bundled APK) before relying on the
+     * download path in a shipped build; `BUNDLED_ONLY` builds never reach it either way.
+     */
+    const val APK_SHA256 = ""
+
     const val DOWNLOAD_URL =
         "https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/" +
             "shizuku-v13.6.0.r1086.2650830c-release.apk"
+
+    /** Hosts a download redirect may land on. GitHub serves release assets from its CDN. */
+    private val REDIRECT_HOSTS = setOf("github.com", "objects.githubusercontent.com")
 
     private const val ACTION_INSTALL = "com.jarvis.assistant.INSTALL_SHIZUKU"
     private const val SESSION_NAME = "shizuku.apk"
@@ -94,21 +113,6 @@ object ShizukuInstaller {
             } catch (ignored: Throwable) {
                 // Nothing else to try; the caller reports it.
             }
-        }
-    }
-
-    /** Opens Shizuku itself, so the operator can start the service and authorise JARVIS. */
-    fun openShizuku(context: Context): Boolean {
-        val intent = try {
-            context.packageManager.getLaunchIntentForPackage(PACKAGE)
-        } catch (t: Throwable) {
-            null
-        } ?: return false
-        return try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            true
-        } catch (t: Throwable) {
-            false
         }
     }
 
@@ -201,11 +205,19 @@ object ShizukuInstaller {
         Outcome.Failed("The installer refused to start (${t.javaClass.simpleName}).")
     }
 
-    /** Fetches the pinned release, following GitHub's redirects by hand. */
+    /**
+     * Fetches the pinned release, following GitHub's redirects by hand.
+     *
+     * Hardened because this file is *installed*: every hop is re-judged ([UrlGuard] PUBLIC rules,
+     * plus a host allowlist — GitHub's release CDN is the only other host a legitimate redirect
+     * can reach). The size must match [APK_BYTES] exactly, the first bytes must look like an APK,
+     * and when [APK_SHA256] is pinned the digest must match too.
+     */
     private fun download(context: Context): File? {
         var target = DOWNLOAD_URL
 
         for (hop in 0 until 6) {
+            if (!UrlGuard.isAllowed(target, UrlGuard.Mode.PUBLIC)) return null
             val connection = (URL(target).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20_000
                 readTimeout = 60_000
@@ -217,13 +229,18 @@ object ShizukuInstaller {
             try {
                 val code = connection.responseCode
                 if (code in 300..399) {
-                    target = connection.getHeaderField("Location") ?: return null
+                    val next = UrlGuard.resolveRedirect(target, connection.getHeaderField("Location"))
+                        ?: return null
+                    val host = URL(next).host?.lowercase()
+                    if (host !in REDIRECT_HOSTS) return null
+                    target = next
                     continue
                 }
                 if (code !in 200..299) return null
 
                 val file = File(context.cacheDir, "shizuku-download.apk")
                 var written = 0L
+                val digest = MessageDigest.getInstance("SHA-256")
                 connection.inputStream.use { input ->
                     file.outputStream().use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -231,17 +248,21 @@ object ShizukuInstaller {
                             val read = input.read(buffer)
                             if (read <= 0) break
                             output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
                             written += read
-                            if (written > APK_BYTES * 2) break
+                            if (written > APK_BYTES) break
                         }
                     }
                 }
 
                 // A short file, or an HTML error page saved as .apk, is worse than no file: the
-                // installer would fail obscurely. Both are caught here instead.
+                // installer would fail obscurely. Exact size and (when pinned) digest are caught
+                // here instead.
                 val head = ByteArray(4)
                 val read = file.inputStream().use { it.read(head) }
-                if (written < APK_BYTES / 2 || read < 4 || !looksLikeApk(head)) {
+                val digestOk = APK_SHA256.isBlank() ||
+                    constantTimeEquals(hex(digest.digest()), APK_SHA256.lowercase())
+                if (written != APK_BYTES || read < 4 || !looksLikeApk(head) || !digestOk) {
                     file.delete()
                     return null
                 }
@@ -251,6 +272,17 @@ object ShizukuInstaller {
             }
         }
         return null
+    }
+
+    private fun hex(bytes: ByteArray): String =
+        bytes.joinToString("") { "%02x".format(it) }
+
+    /** Compares two hex digests without an early exit; the digest is not secret, this is hygiene. */
+    private fun constantTimeEquals(a: String, b: String): Boolean {
+        if (a.length != b.length) return false
+        var diff = 0
+        for (index in a.indices) diff = diff or (a[index].code xor b[index].code)
+        return diff == 0
     }
 
     /** APKs are only installable if they look like one; used before wasting a session attempt. */

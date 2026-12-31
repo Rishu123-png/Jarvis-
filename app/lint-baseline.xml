@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Android lint baseline.
+
+  Intentionally empty for now: this file is the mechanism, the findings get recorded in it by
+  running `./gradlew :app:updateLintBaseline` on a machine with the Android SDK (the sandbox
+  this change was made in has no SDK, so the baseline could not be generated here). Once
+  generated and triaged, set `abortOnError = true` in app/build.gradle.kts: everything listed
+  here stays allowed, everything new fails CI. See the lint block there.
+-->
+<issues format="6" by="lint 8.6.1" type="baseline" client="gradle">
+</issues>
