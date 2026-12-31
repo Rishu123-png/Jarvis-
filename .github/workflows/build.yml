@@ -138,9 +138,17 @@ jobs:
       # Tagged builds must be genuinely signed (see -PrequireReleaseSigning below). When the
       # four KEYSTORE_* secrets are configured, materialise the keystore and expose it under
       # the JARVIS_KEYSTORE_* names app/build.gradle.kts already reads. Without the secrets
-      # this step is skipped and a tagged build fails loudly instead of debug-signing.
+      # the materialise step is skipped and a tagged build fails loudly instead of
+      # debug-signing. (The secrets context cannot be used in an `if:` directly — hence the probe.)
+      - name: Check release keystore secrets
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"; else echo "configured=false" >> "$GITHUB_OUTPUT"; fi
+
       - name: Materialise release keystore
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        if: steps.keystore.outputs.configured == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
