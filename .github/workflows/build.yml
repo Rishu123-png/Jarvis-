@@ -45,21 +45,26 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          # The platform is load-bearing (compileSdk 37). New API platforms sometimes ship on
-          # the preview channel first, so: stable channel, then --channel=3, then fail loudly
-          # with what the repository actually offered (sdkmanager output as annotations).
-          install_platform() {
-            sdkmanager "$@" "platforms;android-37" "platform-tools" 2>&1 | tail -5
-          }
-          if ! install_platform; then
-            echo "::error::stable channel could not install platforms;android-37; retrying on preview channel (--channel=3)"
-            if ! install_platform --channel=3; then
-              echo "::error::platforms;android-37 unavailable on stable and preview channels; repository says:"
-              sdkmanager --list --channel=3 > /tmp/sdk-list.txt 2>&1 || true
-              grep -E "platforms;android-3[0-9]|build-tools;3[6-9]" /tmp/sdk-list.txt | head -30 | while IFS= read -r l; do echo "::error::SDK ${l}"; done
-              tail -15 /tmp/sdk-list.txt | while IFS= read -r l; do echo "::error::SDKRAW ${l}"; done
-              exit 1
+          echo "::error::DIAG sdkmanager version: $(sdkmanager --version 2>&1 | head -1)"
+          # The platform is load-bearing (compileSdk 37). Capture sdkmanager's own words.
+          try_install() {
+            label="$1"; shift
+            echo "::error::DIAG trying ${label}: sdkmanager $* platforms;android-37"
+            if sdkmanager "$@" "platforms;android-37" "platform-tools" > /tmp/sdk-try.txt 2>&1; then
+              echo "::error::DIAG ${label} succeeded"
+              tail -3 /tmp/sdk-try.txt | while IFS= read -r l; do echo "::error::DIAGOK ${l}"; done
+              return 0
             fi
+            echo "::error::DIAG ${label} failed; sdkmanager said:"
+            cat /tmp/sdk-try.txt | head -40 | while IFS= read -r l; do echo "::error::DIAGFAIL ${l}"; done
+            return 1
+          }
+          if ! try_install stable && ! try_install preview --channel=3; then
+            sdkmanager --list --channel=3 > /tmp/sdk-list.txt 2>&1 || true
+            echo "::error::DIAG list-lines=$(wc -l < /tmp/sdk-list.txt) java=$(java -version 2>&1 | head -1)"
+            grep -E "platforms;android-3[0-9]|cmdline-tools" /tmp/sdk-list.txt | head -30 | while IFS= read -r l; do echo "::error::DIAGSDK ${l}"; done
+            ls "$SDK_ROOT/platforms" 2>/dev/null | while IFS= read -r l; do echo "::error::DIAGINSTALLED ${l}"; done
+            exit 1
           fi
           # Build-tools exact versions come and go; never let the pin sink the build.
           # AGP downloads its own default if this one is absent.
