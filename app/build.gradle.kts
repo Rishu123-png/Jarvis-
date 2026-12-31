@@ -287,9 +287,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    // No kotlinOptions block: AGP 9.0+ removed that DSL and derives the
+    // Kotlin jvmTarget from compileOptions above (17), which is what this
+    // block used to restate.
 
     /*
      * Android lint runs on every build in CI, on debug *and* release variants.
