@@ -51,10 +51,13 @@ jobs:
           # pick the plain platform-37 zip from the index (an -extNN revision if that is
           # all that is published), download it, and place it at platforms/android-37.
           curl -sSLo /tmp/repo.xml https://dl.google.com/android/repository/repository2-3.xml
-          # Highest published 37.x revision wins: libraries in the 2026 set declare
-          # minCompileSdk 37.1/37.2, and a newer platform revision satisfies them all
-          # while compileSdk stays 37 (AGP reads the platform's own ApiLevel).
-          ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
+          # The 2026 Compose set declares minCompileSdk 37.1, so the plain 37.1 platform
+          # is the one to install (newer beta/ext revisions report ApiLevel 37.0 and do
+          # not satisfy it). Fall back to the highest 37.x if 37.1 ever disappears.
+          ZIP=$(grep -oE 'platform-37\.1[^"< ]*\.zip' /tmp/repo.xml | sort -uV | head -1 || true)
+          [ -n "$ZIP" ] || ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
+          MINOR=$(basename "$ZIP" | grep -oE '37\.[0-9]+' | head -1 || true)
+          [ -n "$MINOR" ] || MINOR=37.0
           echo "::error::PLATZIP chosen=$ZIP"
           echo "::error::PLATALL $(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tr '\n' ' ')"
           curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
@@ -65,7 +68,14 @@ jobs:
           rm -rf "$SDK_ROOT/platforms/android-37"
           cp -r "$INNER" "$SDK_ROOT/platforms/android-37"
           sdkmanager "platform-tools" 2>&1 | tail -2 || true
-          echo "::error::PLATAPI $(grep -E '^(ApiLevel|ExtensionLevel)' "$SDK_ROOT/platforms/android-37/source.properties" 2>/dev/null | tr '\n' ' ')"
+          # Some platform revisions ship source.properties without an ApiLevel key, in
+          # which case AGP falls back to the directory name (37.0) and the 37.1-required
+          # libraries still fail. Normalize both spellings to the zip's revision.
+          PROPS="$SDK_ROOT/platforms/android-37/source.properties"
+          [ -f "$PROPS" ] || : > "$PROPS"
+          grep -q '^ApiLevel=' "$PROPS" || echo "ApiLevel=$MINOR" >> "$PROPS"
+          grep -q '^AndroidVersion.ApiLevel=' "$PROPS" || echo "AndroidVersion.ApiLevel=$MINOR" >> "$PROPS"
+          echo "::error::PLATPROP $(tr '\n' ';' < "$PROPS")"
           if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
             echo "::error::platforms/android-37 install failed; zip contents were:"
             find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
