@@ -50,7 +50,7 @@ workflows:
       - name: Ensure SDK components
         # Never fatal: Codemagic images already ship platform 34 and build-tools 34.
         script: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
           echo "SDK components ready"
       - name: Repository guard and unit tests
         script: |
@@ -121,7 +121,7 @@ workflows:
           echo "licences handled"
       - name: Ensure SDK components
         script: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
           echo "SDK components ready"
       - name: Materialise keystore
         script: |

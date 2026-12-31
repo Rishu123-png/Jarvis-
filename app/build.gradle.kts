@@ -213,7 +213,11 @@ tasks.configureEach {
 
 android {
     namespace = "com.jarvis.assistant"
-    compileSdk = 34
+    // compileSdk tracks what the bundled libraries require (the 2026 AndroidX
+    // set declares minCompileSdk 36); targetSdk deliberately stays at 34 —
+    // raising it flips Android 15/16 behaviour changes on for users, which is
+    // a product decision with its own testing, not a build fix.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.jarvis.assistant"
