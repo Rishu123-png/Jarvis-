@@ -303,13 +303,12 @@ android {
     /*
      * Android lint runs on every build in CI, on debug *and* release variants.
      *
-     * The baseline file exists so the gate can become real in one step: pre-existing findings
-     * are recorded in app/lint-baseline.xml (generate or refresh it with
-     * `./gradlew :app:updateLintBaseline` on a machine with the Android SDK), and everything
-     * after that is new — and new is what a gate is for. Until that first baseline is generated
-     * and triaged, `abortOnError` stays off so the report is read rather than the build ignored;
-     * CI no longer hides lint failures behind `continue-on-error`, so a lint *crash* (as opposed
-     * to findings) fails the build either way.
+     * ERROR-severity findings fail CI (the "Lint error gate" step in build.yml prints them as
+     * annotations); they are currently at zero because the findings were fixed in code, not
+     * baselined. Warnings (~330) stay advisory for now: generating app/lint-baseline.xml with
+     * `./gradlew :app:updateLintBaseline` on an SDK machine and flipping abortOnError on is the
+     * remaining step when someone wants warnings enforced too. A missing baseline file is
+     * silently skipped by AGP, which is today's state.
      */
     lint {
         baseline = file("lint-baseline.xml")

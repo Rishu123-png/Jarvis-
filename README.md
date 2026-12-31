@@ -755,7 +755,7 @@ cd Jarvis---Android-Version-
 python3 tools/guard.py              # docs, pins, cleartext, exported receivers
 ```
 
-Requires JDK 17 and Android SDK 37 (the app still targets SDK 34 at runtime). Every push runs the same thing in CI.
+Requires JDK 17 and Android SDK 37.1 (compileSdk 37.1; the app still targets SDK 34 at runtime). Every push runs the same thing in CI.
 
 ---
 
