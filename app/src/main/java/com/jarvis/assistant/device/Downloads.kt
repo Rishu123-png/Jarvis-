@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.jarvis.assistant.data.UrlGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.InputStream
@@ -23,6 +24,11 @@ import java.net.URL
  * notification with a percentage, and the result is either a saved file or one sentence saying what
  * went wrong — never a silent spinner.
  *
+ * The URL rules are the shared ones ([UrlGuard.Mode.PUBLIC]): https to a public host, no private,
+ * loopback or link-local addresses (a dictated "download from 192.168.…/169.254.…" must not reach
+ * the router or cloud metadata), and no automatic redirects — each hop is re-validated, so a
+ * public URL cannot bounce the fetch onto the LAN. Cleartext is refused except to loopback.
+ *
  * Scoped storage only (API 29+ is the app's minimum), so no storage permission is required.
  */
 object Downloads {
@@ -30,6 +36,8 @@ object Downloads {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val MAX_BYTES = 250L * 1024L * 1024L
+    private const val MAX_REDIRECTS = 5
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private const val CHANNEL = "jarvis_downloads"
     private const val NOTIFICATION_ID = 7710
 
@@ -52,16 +60,46 @@ object Downloads {
             val name = cleanName(suggestedName.ifBlank { url.substringAfterLast('/') })
                 ?: ("jarvis-" + System.currentTimeMillis())
 
-            val connection = try {
-                (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "JARVIS-Android")
+            var connection: HttpURLConnection
+            var hops = 0
+            var current = url
+            while (true) {
+                if (!UrlGuard.isAllowed(current, UrlGuard.Mode.PUBLIC)) {
+                    return@withContext Outcome(error = "That address is not allowed.")
                 }
-            } catch (t: Throwable) {
-                return@withContext Outcome(error = "Could not reach that address.")
+                connection = try {
+                    (URL(current).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = READ_TIMEOUT_MS
+                        // No automatic hops: a redirect is another URL, judged on its own merits.
+                        instanceFollowRedirects = false
+                        setRequestProperty("User-Agent", "JARVIS-Android")
+                    }
+                } catch (t: Throwable) {
+                    return@withContext Outcome(error = "Could not reach that address.")
+                }
+                val firstCode = try {
+                    connection.responseCode
+                } catch (t: Throwable) {
+                    return@withContext Outcome(error = "The server did not answer.")
+                }
+                if (firstCode in REDIRECT_CODES) {
+                    val location = connection.getHeaderField("Location")
+                    val next = UrlGuard.resolveRedirect(current, location)
+                    try {
+                        connection.disconnect()
+                    } catch (t: Throwable) {
+                        // Already closed.
+                    }
+                    hops++
+                    if (next == null || hops > MAX_REDIRECTS) {
+                        return@withContext Outcome(error = "The server kept redirecting.")
+                    }
+                    current = next
+                    continue
+                }
+                break
             }
 
             try {

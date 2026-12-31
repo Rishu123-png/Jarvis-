@@ -57,6 +57,11 @@ interface RunDao {
     fun count(): Int
 }
 
+/**
+ * Version 1 is the only schema so far. When the entity changes: bump `version`, write a
+ * `Migration` that preserves rows, register it in [JarvisDatabase.of], and only then consider
+ * whether the schema should be exported. There is deliberately no destructive fallback.
+ */
 @Database(entities = [RunEntity::class], version = 1, exportSchema = false)
 abstract class JarvisDatabase : RoomDatabase() {
 
@@ -81,7 +86,10 @@ abstract class JarvisDatabase : RoomDatabase() {
                 "jarvis.db",
             )
                 .allowMainThreadQueries()
-                .fallbackToDestructiveMigration()
+                // No destructive fallback: run history is the operator's record of what ran, and
+                // silently wiping it because a schema bump forgot its Migration is worse than a
+                // loud failure in testing. A version bump ships an explicit Migration (and bumps
+                // `version` above) — see MIGRATION notes on the @Database annotation.
                 .build()
                 .also { instance = it }
         }
@@ -99,12 +107,56 @@ object RunHistory {
     fun record(context: Context, record: RunRecord) {
         try {
             val database = JarvisDatabase.of(context)
+            // Import the preference-era history *before* the first insert: the import is guarded
+            // by an empty table, so recording first (a routine firing right after the update,
+            // before the board is ever opened) used to strand the old history forever.
+            importLegacy(context, database)
             database.runs().insert(record.toEntity())
             database.runs().trim(KEEP)
         } catch (t: Throwable) {
             // History is a courtesy. A run that happened must not be reported as a failure because
             // the log could not be written.
         }
+    }
+
+    /** Parses an exported run-history array. Anything unreadable is skipped, never fatal. */
+    fun parseRecords(raw: String?): List<RunRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val array = try {
+            JSONArray(raw)
+        } catch (t: Throwable) {
+            return emptyList()
+        }
+        return buildList {
+            for (index in 0 until array.length()) {
+                RunRecord.fromJson(array.optJSONObject(index) ?: continue)?.let { add(it) }
+            }
+        }
+    }
+
+    /**
+     * Merges run records decoded from an archive and returns how many were new. Deduplication is
+     * by record id, so re-importing the same backup adds nothing twice.
+     */
+    fun merge(context: Context, raw: String): Int {
+        val incoming = parseRecords(raw)
+        if (incoming.isEmpty()) return 0
+        var added = 0
+        try {
+            val database = JarvisDatabase.of(context)
+            importLegacy(context, database)
+            val known = database.runs().recent(KEEP * 4).map { it.id }.toMutableSet()
+            incoming.forEach { record ->
+                if (known.add(record.id)) {
+                    database.runs().insert(record.toEntity())
+                    added++
+                }
+            }
+            database.runs().trim(KEEP)
+        } catch (t: Throwable) {
+            // As with record(): history must never fail the restore around it.
+        }
+        return added
     }
 
     fun recent(context: Context, limit: Int = KEEP): List<RunRecord> = try {
@@ -133,7 +185,10 @@ object RunHistory {
      * them would be rude; the preference is deleted after the copy so it cannot come back.
      */
     private fun importLegacy(context: Context, database: JarvisDatabase) {
-        if (database.runs().count() > 0) return
+        // The one-shot guard is the blob's own presence, not an empty table: if the table already
+        // holds rows (the import ran halfway, or a routine fired first) the old history must still
+        // land, deduplicated by id. The preference is removed only after the copy, so a crash
+        // mid-import simply re-runs this and the dedupe makes the retry harmless.
         val raw = AutomationStore.legacyHistory(context) ?: return
         val array = try {
             JSONArray(raw)
@@ -141,9 +196,10 @@ object RunHistory {
             AutomationStore.forgetLegacyHistory(context)
             return
         }
+        val known = database.runs().recent(KEEP * 4).map { it.id }.toMutableSet()
         for (index in 0 until array.length()) {
             val record = RunRecord.fromJson(array.optJSONObject(index) ?: continue) ?: continue
-            database.runs().insert(record.toEntity())
+            if (known.add(record.id)) database.runs().insert(record.toEntity())
         }
         AutomationStore.forgetLegacyHistory(context)
     }

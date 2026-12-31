@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,11 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -55,6 +58,9 @@ import com.jarvis.assistant.data.HudModule
 import com.jarvis.assistant.data.HudModules
 import com.jarvis.assistant.ui.components.ArcReactor
 import com.jarvis.assistant.ui.components.ClockSnapshot
+import com.jarvis.assistant.ui.components.DeviceTilt
+import com.jarvis.assistant.ui.components.floatY
+import com.jarvis.assistant.ui.components.rememberDeviceTilt
 import com.jarvis.assistant.ui.components.HudChip
 import com.jarvis.assistant.ui.components.MicroReading
 import com.jarvis.assistant.ui.components.MicroStrip
@@ -101,6 +107,10 @@ fun HomeScreen(
     val task by VoiceController.state.collectAsState()
     // The real loudness of the room while the microphone is open; zero at every other moment.
     val presence by Presence.level.collectAsState()
+    // Depth: the phone leaning in the hand tips the dial a few degrees and slides the far
+    // layers a few dp the other way. Foreground-only sensor, zero when still/flat/off — see
+    // rememberDeviceTilt. Purely decorative: nothing here can move a touch target that matters.
+    val tilt = rememberDeviceTilt()
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     var contactsGranted by remember { mutableStateOf(granted(context, Manifest.permission.READ_CONTACTS)) }
@@ -144,27 +154,49 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
             Spacer(Modifier.height(10.dp))
 
-            TopBar(
-                isHomeApp = isHomeApp,
-                appCount = appCount,
-                notificationCount = notificationCount,
-                onOpenDrawer = onOpenDrawer,
-                onOpenModules = onOpenModules,
-                onOpenSettings = onOpenSettings,
-            )
+            // Farthest layer: drifts a whisper against the dial's lean, which is what makes
+            // the screen read as depth instead of everything moving as one sticker.
+            Box(
+                modifier = Modifier.offset {
+                    IntOffset(
+                        (6.dp * tilt.x).roundToPx(),
+                        (4.dp * tilt.y).roundToPx(),
+                    )
+                },
+            ) {
+                TopBar(
+                    isHomeApp = isHomeApp,
+                    appCount = appCount,
+                    notificationCount = notificationCount,
+                    onOpenDrawer = onOpenDrawer,
+                    onOpenModules = onOpenModules,
+                    onOpenSettings = onOpenSettings,
+                )
+            }
 
             Spacer(Modifier.weight(1f))
 
-            OrbBlock(
-                clock = clock,
-                status = status,
-                task = task,
-                notificationCount = notificationCount,
-                presence = presence,
-                landscape = landscape,
-                onTap = { tapOrb() },
-                onOpenModule = onOpenModule,
-            )
+            // The dial tips toward the lean; the reactor inside leans the other way, so the
+            // centre of JARVIS stays level while the ring of modules swings around it.
+            Box(
+                modifier = Modifier.graphicsLayer {
+                    rotationX = tilt.y * 3.5f
+                    rotationY = tilt.x * 5f
+                    cameraDistance = 12f * density
+                },
+            ) {
+                OrbBlock(
+                    clock = clock,
+                    status = status,
+                    task = task,
+                    notificationCount = notificationCount,
+                    presence = presence,
+                    landscape = landscape,
+                    tilt = tilt,
+                    onTap = { tapOrb() },
+                    onOpenModule = onOpenModule,
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
             PhaseHint(task)
@@ -180,6 +212,7 @@ fun HomeScreen(
                     add(MicroReading("MOD", "${HudModules.all.count { it.isLive }}",
                         IceBlue))
                 },
+                modifier = Modifier.floatY(0),
                 leadingDot = if (task.phase == VoicePhase.LISTENING) Amber else StatusGreen,
             )
 
@@ -307,6 +340,7 @@ private fun OrbBlock(
     notificationCount: Int,
     presence: Float,
     landscape: Boolean,
+    tilt: DeviceTilt = DeviceTilt(),
     onTap: () -> Unit,
     onOpenModule: (HudModule) -> Unit,
 ) {
@@ -330,6 +364,15 @@ private fun OrbBlock(
         val diameter: Dp = minOf(maxWidth * 0.94f, if (landscape) 236.dp else 344.dp)
 
         Box(modifier = Modifier.size(diameter), contentAlignment = Alignment.Center) {
+        // Counter-lean: the disc stays level while the dial around it tips (see the tilt
+        // wrapper in HomeScreen). Half strength, opposite direction — the clock never swings.
+        Box(
+            modifier = Modifier.graphicsLayer {
+                rotationX = -tilt.y * 1.8f
+                rotationY = -tilt.x * 2.5f
+                cameraDistance = 12f * density
+            },
+        ) {
         ArcReactor(
             modifier = Modifier.clickable(
                 interactionSource = interaction,
@@ -385,6 +428,7 @@ private fun OrbBlock(
                     )
                 }
             }
+        }
         }
 
         // Drawn after the reactor, so these ten touch targets sit on top of it. They cover only the

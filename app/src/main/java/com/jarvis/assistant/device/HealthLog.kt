@@ -126,12 +126,6 @@ object HealthLog {
         return updated
     }
 
-    fun waterTargetMl(context: Context): Int = prefs(context).getInt("water_target", 2_500)
-
-    fun setWaterTargetMl(context: Context, millilitres: Int) {
-        prefs(context).edit().putInt("water_target", millilitres.coerceIn(500, 8_000)).apply()
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Heart rate
     // ---------------------------------------------------------------------------------------------

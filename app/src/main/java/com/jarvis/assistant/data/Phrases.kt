@@ -289,9 +289,6 @@ object PhraseBook {
             .take(limit)
     }
 
-    /** Every phrasing JARVIS knows for one intent — used by the "what can you do" answer. */
-    fun aliasesFor(intent: PhraseIntent): List<String> = ALIASES[intent].orEmpty()
-
     /**
      * Jaro-Winkler similarity, 0..1.
      *

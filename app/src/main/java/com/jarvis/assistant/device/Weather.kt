@@ -1,6 +1,7 @@
 package com.jarvis.assistant.device
 
 import android.content.Context
+import com.jarvis.assistant.data.Bodies
 import com.jarvis.assistant.data.WeatherRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,6 +58,9 @@ object Weather {
 
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 10_000
+
+    /** Bodies are read up to this many characters and no further — enforced at the stream. */
+    private const val MAX_BODY_CHARS = 200_000
 
     private const val FORECAST = "https://api.open-meteo.com/v1/forecast"
     private const val AIR = "https://air-quality-api.open-meteo.com/v1/air-quality"
@@ -240,7 +244,8 @@ object Weather {
             }
             live = connection
             if (connection.responseCode !in 200..299) return null
-            return connection.inputStream.bufferedReader().use { it.readText() }.take(200_000)
+            // Bounded read: the cap is enforced while reading, not after the whole body is in RAM.
+            return Bodies.readTextBounded(connection.inputStream, MAX_BODY_CHARS)
         } catch (t: Throwable) {
             return null
         } finally {

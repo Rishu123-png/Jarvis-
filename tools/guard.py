@@ -355,6 +355,87 @@ def check_exported_receivers() -> None:
 
 
 # -------------------------------------------------------------------------------------------------
+# 4. The security invariants a later "small cleanup" could quietly undo
+# -------------------------------------------------------------------------------------------------
+
+
+def check_deep_link_and_file_provider() -> None:
+    """`jarvis://run/<id>` must never be BROWSABLE, and files must open via a FileProvider.
+
+    A BROWSABLE filter lets any web page fire the link on load, and MainActivity defers the id
+    to the unlocked shell on the explicit promise that the scheme is not browsable. A missing
+    FileProvider (or a stray `Uri.fromFile`) is the other half of the same class: raw file URIs
+    thrown at other apps.
+    """
+    tree = ET.parse(MANIFEST)
+    root = tree.getroot()
+
+    jarvis_filter_found = False
+    for intent_filter in root.iter("intent-filter"):
+        data = intent_filter.find("data")
+        if data is None or data.get(f"{ANDROID}scheme") != "jarvis":
+            continue
+        jarvis_filter_found = True
+        categories = {
+            category.get(f"{ANDROID}name") for category in intent_filter.iter("category")
+        }
+        if "android.intent.category.BROWSABLE" in categories:
+            fail(
+                "AndroidManifest.xml: the jarvis:// scheme is BROWSABLE — any web page could "
+                "fire a routine link on load. Remove BROWSABLE (explicit intents still work)."
+            )
+    if not jarvis_filter_found:
+        fail("AndroidManifest.xml: no jarvis:// intent-filter found; RoutineLinks would be dead code")
+
+    providers = {
+        (provider.get(f"{ANDROID}authorities") or "")
+        for provider in root.iter("provider")
+    }
+    if not any(authority.endswith(".fileprovider") for authority in providers):
+        fail(
+            "AndroidManifest.xml: no FileProvider declared — device/Files.kt opens files "
+            "through one, and raw file:// URIs crash other apps (FileUriExposedException)"
+        )
+
+    for path in sorted(list(MAIN.rglob("*.kt")) + list(ENGINE.rglob("*.kt"))):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            if is_comment(line):
+                continue
+            if "Uri.fromFile" in line.split("//")[0]:
+                fail(
+                    f"{path.relative_to(ROOT)}:{number} builds a raw file URI; "
+                    "route it through the FileProvider instead"
+                )
+
+
+def check_shared_url_policy() -> None:
+    """Downloads, webhooks and the AI client judge addresses through UrlGuard.
+
+    Each of these grew its own looser rule once (http anywhere, auto-redirects, a key in a
+    query string) and each looser rule was a way for a dictated or forwarded address to reach
+    the LAN. These are presence checks for the shared rule, in the places that must use it.
+    """
+    checks = (
+        ("device/Downloads.kt", "UrlGuard.Mode.PUBLIC",
+         "downloads must stay on public https (PUBLIC mode)"),
+        ("automation/StepExecutor.kt", "UrlGuard.Mode.PRIVATE_ALLOWED",
+         "webhooks (operator-typed only) use PRIVATE_ALLOWED, nothing looser"),
+        ("ai/AiClient.kt", "x-goog-api-key",
+         "the Gemini key rides in a header, never in a URL"),
+        ("ai/AiClient.kt", "UrlGuard.isApiBaseAllowed",
+         "a stored custom AI endpoint must pass the API-base rule before the key is sent"),
+        ("device/ShizukuInstaller.kt", "UrlGuard.Mode.PUBLIC",
+         "the Shizuku fallback download must re-validate every redirect hop"),
+        ("wake/WakeWordModel.kt", "UrlGuard.Mode.PUBLIC",
+         "the voice-model download must re-validate every redirect hop"),
+    )
+    for relative, needle, why in checks:
+        path = MAIN / relative
+        if needle not in path.read_text(encoding="utf-8"):
+            fail(f"{relative}: missing `{needle}` — {why}")
+
+
+# -------------------------------------------------------------------------------------------------
 
 
 def main() -> int:
@@ -370,6 +451,8 @@ def main() -> int:
     check_escaped_templates()
     check_cleartext()
     check_exported_receivers()
+    check_deep_link_and_file_provider()
+    check_shared_url_policy()
 
     if problems:
         print(f"guard: {len(problems)} problem(s)\n")

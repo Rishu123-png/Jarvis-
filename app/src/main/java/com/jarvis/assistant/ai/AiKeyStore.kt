@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.jarvis.assistant.data.UrlGuard
 
 /**
  * Encrypted-at-rest storage for the operator's API key.
@@ -98,14 +99,23 @@ object AiKeyStore {
      * Needed because switching model is the common fix for a 404, and forcing the operator to paste
      * the key again just to change one string would be hostile.
      */
-    fun updateConfig(context: Context, provider: AiProvider, model: String, baseUrl: String) {
+    /**
+     * Returns null on success or a human-readable reason, like [save]: callers must not report
+     * "saved" for a write that quietly did not happen.
+     */
+    fun updateConfig(context: Context, provider: AiProvider, model: String, baseUrl: String): String? {
         val store = prefs(context)
-        if (store.getString(P_PAYLOAD, null) == null) return
+        if (store.getString(P_PAYLOAD, null) == null) return "No key is stored yet — save one first."
+        // Same rule as save(): never store a base a later request would refuse to call with the key.
+        if (provider.needsBaseUrl && baseUrl.isNotBlank() && !UrlGuard.isApiBaseAllowed(baseUrl.trim())) {
+            return "That endpoint must be an https address (http only for a local server on this phone)."
+        }
         store.edit()
             .putString(P_PROVIDER, provider.id)
             .putString(P_MODEL, model.trim())
             .putString(P_BASE, baseUrl.trim())
             .apply()
+        return null
     }
 
     fun clear(context: Context) {

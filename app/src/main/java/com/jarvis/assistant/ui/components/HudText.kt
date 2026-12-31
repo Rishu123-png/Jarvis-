@@ -184,18 +184,3 @@ fun PulseDot(
     )
 }
 
-/** Small caps label with wide tracking — the HUD's "field name" style. */
-@Composable
-fun HudLabel(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = Color(0xFF4E6E85),
-) {
-    Text(
-        text = text,
-        modifier = modifier,
-        style = HudType.label.copy(fontSize = 9.sp, letterSpacing = 1.6.sp),
-        color = color,
-        maxLines = 1,
-    )
-}

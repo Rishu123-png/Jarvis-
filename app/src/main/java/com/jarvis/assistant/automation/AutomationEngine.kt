@@ -110,6 +110,13 @@ object AutomationEngine {
      */
     @Volatile
     private var isDry = false
+
+    /**
+     * The caller behind the current run, when a routine was fired by an incoming call.
+     * CALLER_* conditions read it; it is cleared when that run finishes.
+     */
+    @Volatile
+    private var callCaller: CallerInfo? = null
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
     private val log = mutableListOf<RunLogEntry>()
 
@@ -142,6 +149,28 @@ object AutomationEngine {
             triggerLabel = "Step test",
         )
         return true
+    }
+
+    /**
+     * Runs a routine fired by an incoming call, with the caller attached so CALLER_*
+     * conditions branch on who is ringing. If another run is already going, [run]
+     * declines — during a ringing phone that is the honest outcome, logged by the caller.
+     */
+    /** The caller behind the current run, or null when no call routine is running. */
+    fun currentCaller(): CallerInfo? = callCaller
+
+    fun runForIncomingCall(context: Context, workflow: Workflow, caller: CallerInfo) {
+        val before = currentJob
+        callCaller = caller
+        run(context, workflow, triggerLabel = "Incoming call")
+        val job = currentJob
+        if (job == null || job === before) {
+            // run() declined (another routine is already going) — do not leave a phantom
+            // caller behind for an unrelated run to branch on.
+            callCaller = null
+        } else {
+            job.invokeOnCompletion { callCaller = null }
+        }
     }
 
     /**
@@ -281,6 +310,28 @@ object AutomationEngine {
             )
             delay(120) // let the UI paint between steps
 
+            // A condition on an ordinary step gates that step. IF_BLOCK and WAIT_UNTIL judge
+            // their own condition, so they are not judged twice here.
+            val stepCondition = step.condition
+            if (stepCondition != null &&
+                step.action != ActionType.IF_BLOCK &&
+                step.action != ActionType.WAIT_UNTIL
+            ) {
+                val evaluation = ConditionEvaluator.evaluate(context, stepCondition, callCaller)
+                if (!evaluation.passed) {
+                    log.add(
+                        RunLogEntry(
+                            stepIndex = index,
+                            actionLabel = step.action.label,
+                            outcome = "Skipped: ${stepCondition.display} (${evaluation.describe})",
+                            ok = true,
+                        )
+                    )
+                    counters.skipped++
+                    continue
+                }
+            }
+
             // ---- control flow ----
             when (step.action) {
                 ActionType.STOP_ROUTINE -> {
@@ -296,7 +347,7 @@ object AutomationEngine {
                         counters.failed++
                         continue
                     }
-                    val evaluation = ConditionEvaluator.evaluate(context, condition)
+                    val evaluation = ConditionEvaluator.evaluate(context, condition, callCaller)
                     val branch = if (evaluation.passed) step.children else step.elseChildren
                     val branchName = if (evaluation.passed) "IF" else "ELSE"
                     log.add(
@@ -369,7 +420,7 @@ object AutomationEngine {
                     if (isDry) {
                         // Read the condition, do not sit on it. A preview that blocked for five
                         // minutes would be a worse answer than "this is false right now".
-                        val now = ConditionEvaluator.evaluate(context, condition)
+                        val now = ConditionEvaluator.evaluate(context, condition, callCaller)
                         log.add(
                             RunLogEntry(
                                 index,
@@ -423,7 +474,11 @@ object AutomationEngine {
                 continue
             }
 
-            if (step.action.sensitive) {
+            // A decline inside a call routine is the operator's standing instruction, written
+            // before the phone rang; stopping to ask would mean asking after the ring died.
+            val callScopedDecline = callCaller != null &&
+                step.action in setOf(ActionType.DECLINE_CALL, ActionType.DECLINE_WITH_MESSAGE)
+            if (step.action.sensitive && !callScopedDecline) {
                 val approved = awaitConfirmation(workflow, step, index, workflow.totalSteps)
                 if (!approved) {
                     log.add(
@@ -566,7 +621,7 @@ object AutomationEngine {
         var lastDescribe = ""
         while (System.currentTimeMillis() < deadline) {
             if (!currentCoroutineContext().isActive) return "Cancelled" to false
-            val evaluation = ConditionEvaluator.evaluate(context, condition)
+            val evaluation = ConditionEvaluator.evaluate(context, condition, callCaller)
             lastDescribe = evaluation.describe
             if (evaluation.passed) return "Became true · ${evaluation.describe}" to true
             delay(700)

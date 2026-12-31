@@ -207,12 +207,6 @@ object Messaging {
         }
     }
 
-    fun whatsappLink(number: String, text: String): String {
-        val digits = number.filter { it.isDigit() }
-        val suffix = if (text.isBlank()) "" else "?text=" + urlEncode(text)
-        return "https://wa.me/$digits$suffix"
-    }
-
     private fun urlEncode(value: String): String = try {
         URLEncoder.encode(value, "UTF-8")
     } catch (t: Throwable) {

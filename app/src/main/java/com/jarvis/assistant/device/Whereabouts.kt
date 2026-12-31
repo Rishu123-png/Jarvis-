@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Looper
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.jarvis.assistant.data.Bodies
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -51,6 +52,9 @@ object Whereabouts {
     private const val PREFS = "jarvis_whereabouts"
     private const val KEY_ROAD_ROUTING = "road_routing"
     private const val OSRM = "https://router.project-osrm.org/route/v1/driving/"
+
+    /** The routing reply is small; anything past this is truncated at the stream, not in RAM. */
+    private const val MAX_BODY_CHARS = 64_000
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -212,7 +216,7 @@ object Whereabouts {
                     requestMethod = "GET"
                 }
                 if (connection.responseCode != 200) return@withContext null
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
+                val body = Bodies.readTextBounded(connection.inputStream, MAX_BODY_CHARS)
                 val routes = JSONObject(body).optJSONArray("routes") ?: return@withContext null
                 val first = routes.optJSONObject(0) ?: return@withContext null
                 val meters = first.optDouble("distance", -1.0)

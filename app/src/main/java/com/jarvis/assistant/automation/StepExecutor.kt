@@ -32,7 +32,9 @@ import com.jarvis.assistant.device.Whereabouts
 import com.jarvis.assistant.device.Reminders
 import com.jarvis.assistant.device.QuickCapture
 import com.jarvis.assistant.shell.ShizukuShell
+import com.jarvis.assistant.data.Bodies
 import com.jarvis.assistant.data.Units
+import com.jarvis.assistant.data.UrlGuard
 import com.jarvis.assistant.voice.Contacts
 import com.jarvis.assistant.voice.Language
 import com.jarvis.assistant.voice.SpokenLanguage
@@ -62,6 +64,9 @@ object StepExecutor {
 
     private const val WEBHOOK_CONNECT_TIMEOUT_MS = 8_000
     private const val WEBHOOK_READ_TIMEOUT_MS = 10_000
+    private const val WEBHOOK_BODY_CAP_BYTES = 64 * 1024
+    private const val MAX_REDIRECTS = 5
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private const val NOTIFY_CHANNEL = "jarvis_runs"
 
     /** The switches Android will not let an ordinary app flip. */
@@ -166,17 +171,6 @@ object StepExecutor {
             warnings.add("This routine exceeds the ${AutomationEngine.MAX_TOTAL_STEPS}-step budget.")
         }
         return warnings
-    }
-
-    /** True when this step needs a touch of the system UI, so the runner can wait for it. */
-    fun opensSystemSurface(step: WorkflowStep): Boolean = when (step.action) {
-        ActionType.OPEN_APP, ActionType.OPEN_URL, ActionType.DEEP_LINK, ActionType.DIAL_NUMBER,
-        ActionType.COMPOSE_SMS, ActionType.SET_TIMER, ActionType.SET_ALARM, ActionType.OPEN_PANEL,
-        ActionType.OPEN_GALLERY, ActionType.NAVIGATE, ActionType.SETTINGS_PAGE, ActionType.SHARE_TEXT,
-        ActionType.OPEN_FILE, ActionType.MESSAGE, ActionType.CALENDAR_ADD, ActionType.CONTACT_ADD,
-        -> true
-
-        else -> false
     }
 
     suspend fun execute(context: Context, step: WorkflowStep): Result = try {
@@ -545,6 +539,59 @@ object StepExecutor {
                 if (reason == null) Result.Ok("Spoke ${step.param.take(30)}") else Result.Failed(reason)
             }
 
+            // ------------------------------------------------------------------ calls
+            ActionType.ANNOUNCE_CALLER -> {
+                val caller = AutomationEngine.currentCaller()
+                val text = if (caller != null) CallPolicy.describe(caller) else step.param.trim()
+                if (text.isEmpty()) {
+                    Result.Skipped("No caller to announce")
+                } else {
+                    val reason = SpeechOut.speak(context, text)
+                    if (reason == null) Result.Ok("Announced $text") else Result.Failed(reason)
+                }
+            }
+
+            ActionType.DECLINE_CALL -> {
+                if (ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ANSWER_PHONE_CALLS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Result.Failed("Phone permission is off — grant it in the Call Secretary screen")
+                } else if (CallActions.endCall(context)) {
+                    Result.Ok("Call declined")
+                } else {
+                    Result.Failed("The phone refused to end the call")
+                }
+            }
+
+            ActionType.DECLINE_WITH_MESSAGE -> {
+                val caller = AutomationEngine.currentCaller()
+                val number = caller?.number?.trim().orEmpty()
+                val text = step.param.trim().ifEmpty { CallPolicy.DEFAULT_DECLINE_TEXT }
+                if (number.isEmpty()) {
+                    Result.Skipped("No caller to text")
+                } else if (ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.ANSWER_PHONE_CALLS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Result.Failed("Phone permission is off — grant it in the Call Secretary screen")
+                } else if (!CallActions.endCall(context)) {
+                    Result.Failed("The phone refused to end the call")
+                } else if (ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.SEND_SMS,
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    Result.Ok("Call declined — SMS permission is off, so no text was sent")
+                } else if (CallActions.sendSms(context, number, text)) {
+                    Result.Ok("Declined and texted $number")
+                } else {
+                    Result.Failed("Call declined, but the text could not be sent")
+                }
+            }
+
             ActionType.WEBHOOK -> webhook(step.param)
 
             // ------------------------------------------------------------------ accessibility
@@ -703,6 +750,12 @@ object StepExecutor {
     /**
      * Calls a URL the operator typed. GET unless the value starts with `POST `.
      * The full method/URL/status is reported so a silent failure cannot hide.
+     *
+     * The address is the operator's own, so a LAN webhook (the home server, the PC core) is a
+     * legitimate target — [UrlGuard.Mode.PRIVATE_ALLOWED] allows private and loopback hosts but
+     * still refuses link-local and CGNAT ranges. Redirects are followed manually, hop by hop,
+     * each re-validated, so a public endpoint cannot bounce the call onto the LAN; a POST stays
+     * a POST only on 307/308.
      */
     private fun webhook(raw: String): Result {
         val trimmed = raw.trim()
@@ -711,38 +764,64 @@ object StepExecutor {
         val isPost = trimmed.startsWith("POST ", ignoreCase = true)
         val target = StepInput.normaliseUrl(if (isPost) trimmed.substring(5).trim() else trimmed)
             ?: return Result.Failed("Not a valid address")
+        if (!UrlGuard.isAllowed(target, UrlGuard.Mode.PRIVATE_ALLOWED)) {
+            return Result.Failed("That address is not allowed")
+        }
 
-        var connection: HttpURLConnection? = null
-        return try {
-            connection = (URL(target).openConnection() as HttpURLConnection).apply {
-                requestMethod = if (isPost) "POST" else "GET"
-                connectTimeout = WEBHOOK_CONNECT_TIMEOUT_MS
-                readTimeout = WEBHOOK_READ_TIMEOUT_MS
-                instanceFollowRedirects = true
-                useCaches = false
-                if (isPost) {
-                    doOutput = true
-                    setRequestProperty("Content-Type", "text/plain; charset=utf-8")
-                }
-            }
-            if (isPost) {
-                connection.outputStream.use { it.write("jarvis".toByteArray(Charsets.UTF_8)) }
-            }
-            val code = connection.responseCode
-            if (code in 200..299) {
-                Result.Ok("HTTP $code from ${Uri.parse(target).host}")
-            } else {
-                Result.Failed("HTTP $code from ${Uri.parse(target).host}")
-            }
-        } catch (e: IOException) {
-            Result.Failed("Webhook failed: ${e.javaClass.simpleName}")
-        } catch (t: Throwable) {
-            Result.Failed("Webhook failed: ${t.javaClass.simpleName}")
-        } finally {
+        var method = if (isPost) "POST" else "GET"
+        var current = target
+        var hops = 0
+        while (true) {
+            var connection: HttpURLConnection? = null
             try {
-                connection?.disconnect()
+                connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = WEBHOOK_CONNECT_TIMEOUT_MS
+                    readTimeout = WEBHOOK_READ_TIMEOUT_MS
+                   instanceFollowRedirects = false
+                    useCaches = false
+                    if (method == "POST") {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+                    }
+                }
+                if (method == "POST") {
+                    connection.outputStream.use { it.write("jarvis".toByteArray(Charsets.UTF_8)) }
+                }
+                val code = connection.responseCode
+                if (code in REDIRECT_CODES) {
+                    val next = UrlGuard.resolveRedirect(current, connection.getHeaderField("Location"))
+                        ?.takeIf { UrlGuard.isAllowed(it, UrlGuard.Mode.PRIVATE_ALLOWED) }
+                    hops++
+                    if (next == null || hops > MAX_REDIRECTS) {
+                        return Result.Failed("Webhook kept redirecting")
+                    }
+                    if (code != 307 && code != 308) method = "GET"
+                    current = next
+                    continue
+                }
+                // Drain a bounded slice of the body we do not use, so the connection is clean.
+                try {
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    if (stream != null) Bodies.readBounded(stream, WEBHOOK_BODY_CAP_BYTES)
+                } catch (t: Throwable) {
+                    // The status line already told us what mattered.
+                }
+                return if (code in 200..299) {
+                    Result.Ok("HTTP $code from ${Uri.parse(current).host}")
+                } else {
+                    Result.Failed("HTTP $code from ${Uri.parse(current).host}")
+                }
+            } catch (e: IOException) {
+                return Result.Failed("Webhook failed: ${e.javaClass.simpleName}")
             } catch (t: Throwable) {
-                // Nothing to clean up.
+                return Result.Failed("Webhook failed: ${t.javaClass.simpleName}")
+            } finally {
+                try {
+                    connection?.disconnect()
+                } catch (t: Throwable) {
+                    // Nothing to clean up.
+                }
             }
         }
     }
@@ -923,7 +1002,7 @@ object StepExecutor {
 
         val first = found.first()
         if (found.size == 1 || openWhenSingle) {
-            val problem = Files.open(context, first.uri, first.name)
+            val problem = Files.open(context, first.path, first.name)
             return if (problem == null) {
                 speakAndReport(context, Language.say(lang, "file_found", 1, first.name))
             } else {

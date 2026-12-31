@@ -1,0 +1,26 @@
+# JARVIS style, written down so a new contributor's editor matches the codebase on day one.
+# The codebase is formatted by hand to these rules already; do not reflow files wholesale.
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+# ktlint-compatible layout for future tooling; the existing sources follow it by convention.
+max_line_length = 120
+ktlint_standard = enabled
+
+[*.xml]
+indent_size = 4
+
+[*.yml]
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false

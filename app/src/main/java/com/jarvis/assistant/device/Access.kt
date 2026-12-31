@@ -191,11 +191,4 @@ object Access {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
 
-    /**
-     * True when the operator has everything the wide features need.
-     *
-     * Used for one quiet line in the health/settings panels — never as a blocker, and never as a
-     * nagging dialog on startup.
-     */
-    fun missingCount(context: Context): Int = snapshot(context).count { !it.granted }
 }

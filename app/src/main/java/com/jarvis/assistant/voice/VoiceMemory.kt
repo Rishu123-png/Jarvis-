@@ -102,13 +102,6 @@ object VoiceMemory {
         return readMap(context, KEY_APPS)[key]
     }
 
-    @Synchronized
-    fun rememberAppAlias(context: Context, phrase: String, packageName: String) {
-        val key = normalise(phrase)
-        if (key.isEmpty() || packageName.isBlank()) return
-        writeMap(context, KEY_APPS, readMap(context, KEY_APPS) + (key to packageName), MAX_ALIASES)
-    }
-
     // ---------------------------------------------------------------------------------------------
     // Shared helpers
     // ---------------------------------------------------------------------------------------------

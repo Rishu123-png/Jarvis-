@@ -541,13 +541,6 @@ object Feelings {
         }
     }
 
-    /** Said back when the operator is warm to him. Never overplayed — one line, then move on. */
-    fun carryWarmth(lang: Lang): String = when (lang.replyLang) {
-        Lang.HI -> "मैं भी यहीं हूँ। हमेशा।"
-        Lang.HINGLISH -> "Main bhi yahin hoon. Hamesha."
-        else -> "I am here too. Always."
-    }
-
     /**
      * A question about yesterday's feeling, asked once.
      *

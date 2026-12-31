@@ -233,23 +233,9 @@ object NotifyBrain {
 
     fun quietTo(context: Context): Int = prefs(context).getInt("quiet_to", 7)
 
-    fun setQuietHours(context: Context, from: Int, to: Int) {
-        prefs(context).edit().putInt("quiet_from", from).putInt("quiet_to", to).apply()
-    }
-
     /** Apps the operator asked never to be told about (usually one noisy shopping app). */
     fun mutedApps(context: Context): Set<String> =
         prefs(context).getStringSet("muted", emptySet()).orEmpty()
-
-    fun muteApp(context: Context, packageName: String) {
-        val current = mutedApps(context).toMutableSet()
-        current.add(packageName)
-        prefs(context).edit().putStringSet("muted", current).apply()
-    }
-
-    fun unmuteAll(context: Context) {
-        prefs(context).edit().remove("muted").apply()
-    }
 
     /** True once per notification key, so a reposted ad is not announced five times. */
     fun markSeen(context: Context, key: String, postedAt: Long): Boolean {

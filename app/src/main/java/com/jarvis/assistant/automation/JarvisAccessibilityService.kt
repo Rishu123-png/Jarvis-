@@ -321,8 +321,15 @@ class JarvisAccessibilityService : AccessibilityService() {
         ) {
             if (depth > 24 || counter[0] > 1_200 || out.size >= limit) return
             counter[0]++
-            val label = node.text?.toString()?.trim()?.ifBlank { null }
-                ?: node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            // Same rule as describeScreen: a password field never contributes its text, and an
+            // editable field contributes only its content description, never what was typed.
+            val label = if (node.isPassword || node.isEditable) {
+                if (node.isPassword && !node.isEditable) null
+                else node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            } else {
+                node.text?.toString()?.trim()?.ifBlank { null }
+                    ?: node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            }
             if (!label.isNullOrBlank() && label.length in 1..60) out.add(label)
             for (index in 0 until node.childCount) {
                 if (out.size >= limit) return
@@ -423,8 +430,28 @@ class JarvisAccessibilityService : AccessibilityService() {
             if (depth > 24 || counter[0] > 1_200 || out.size >= limit) return
             counter[0]++
 
-            val label = node.text?.toString()?.trim()?.ifBlank { null }
-                ?: node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            // A password field is never described: not its text, not reachably. The screen
+            // observation can be sent to the configured provider/core to plan the next step, and
+            // whatever an operator typed into a password box must never ride along. Editable
+            // fields get their label only (often the hint), which the planner needs to find them.
+            if (node.isPassword && !node.isEditable) {
+                for (index in 0 until node.childCount) {
+                    if (out.size >= limit) return
+                    val child = try {
+                        node.getChild(index)
+                    } catch (t: Throwable) {
+                        null
+                    } ?: continue
+                    collectItems(child, depth + 1, counter, out, limit)
+                }
+                return
+            }
+            val label = (if (node.isEditable) {
+                node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            } else {
+                node.text?.toString()?.trim()?.ifBlank { null }
+                    ?: node.contentDescription?.toString()?.trim()?.ifBlank { null }
+            })
             val viewId = node.viewIdResourceName?.substringAfterLast('/').orEmpty()
             // A row with neither words nor an id cannot be referred to, so it would only waste a
             // line of the planner's budget. An id alone is enough: that is the icon-button case.

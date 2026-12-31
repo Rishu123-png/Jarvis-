@@ -1,6 +1,7 @@
 package com.jarvis.assistant.automation
 
 import android.content.Context
+import com.jarvis.assistant.data.JarvisLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -64,7 +65,12 @@ object AutomationStore {
     private const val KEY_ROUTINES = "routines"
     private const val KEY_SCHEMA = "schema"
     private const val KEY_SEEDED = "seeded_v1"
+    private const val KEY_CALL_PRESETS = "call_presets_v1"
+
+    /** Presets that arrived after the first seed, added to older installs exactly once. */
+    private val CALL_PRESET_IDS = setOf("preset-call-unknown", "preset-call-family")
     private const val KEY_HISTORY = "history"
+    private const val KEY_ROUTINES_CORRUPT = "routines_corrupt_backup"
     private const val MAX_HISTORY = 50
 
     private fun prefs(context: Context) =
@@ -78,39 +84,94 @@ object AutomationStore {
         val store = prefs(context)
         if (!store.getBoolean(KEY_SEEDED, false)) {
             save(context, presets())
-            store.edit().putBoolean(KEY_SEEDED, true).apply()
+            store.edit().putBoolean(KEY_SEEDED, true).commit()
         }
 
         val raw = store.getString(KEY_ROUTINES, null) ?: return presets()
         return try {
             val array = JSONArray(raw)
+            // An empty array is a real state now — the operator deleted everything — and must not
+            // be conflated with corruption by resurrecting the presets.
+            if (array.length() == 0) return emptyList()
             val loaded = buildList {
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
                     Workflow.fromJson(obj)?.let { add(it) }
                 }
-            }.ifEmpty { presets() }
+            }
+            if (loaded.size < array.length()) quarantine(context, raw)
 
-            // Routines saved before fingerprints existed get one once, not on every read. Until
-            // that happens their fingerprint is blank, which matches everything — the check only
-            // starts protecting a routine after it has been written once by this build.
-            if (loaded.any { it.fingerprint.isBlank() }) save(context, loaded)
-            loaded
+            // Routines stored by an older build never met the call-secretary presets — those ids
+            // did not exist then, so their absence cannot mean "the operator deleted them". Add
+            // the missing ones exactly once; older presets the operator did delete stay deleted.
+            var merged = loaded
+            var addedPresets = false
+            if (store.getInt(KEY_CALL_PRESETS, 0) < 1) {
+                store.edit().putInt(KEY_CALL_PRESETS, 1).commit()
+                val known = loaded.mapTo(HashSet()) { it.id }
+                val additions = presets().filter {
+                    it.id in CALL_PRESET_IDS && it.id !in known
+                }
+                if (additions.isNotEmpty()) {
+                    merged = loaded + additions
+                    addedPresets = true
+                }
+            }
+
+            // Routines saved before fingerprints existed get one once, not on every read. Only the
+            // blank ones are stamped and written back: re-stamping a routine whose stored hash
+            // disagrees with its steps would silently bless exactly the drift the fingerprint
+            // exists to catch, so existing fingerprints are preserved byte-for-byte here.
+            if (merged.any { it.fingerprint.isBlank() }) {
+                val restamped = merged.map { if (it.fingerprint.isBlank()) it.stamped() else it }
+                write(context, restamped)
+                restamped
+            } else {
+                if (addedPresets) write(context, merged)
+                merged
+            }
         } catch (t: Throwable) {
-            // A corrupt blob must not brick the module: fall back to the presets.
-            presets()
+            // A corrupt blob must not brick the module — but it must not be silently replaced by
+            // presets either: the next save would then overwrite the operator's routines with
+            // starter ones and there would be no way back. Quarantine the raw text and say, by
+            // returning nothing, that there is nothing to run until it is looked at.
+            JarvisLog.warn("routines", "Stored routines could not be read; quarantined", t)
+            quarantine(context, raw)
+            emptyList()
+        }
+    }
+
+    /**
+     * Keeps the first corrupt blob untouched under a side key. Stored in the same preferences, so
+     * it travels in an archive export (as an ordinary string value) and survives the repair.
+     */
+    private fun quarantine(context: Context, raw: String) {
+        try {
+            val store = prefs(context)
+            if (store.getString(KEY_ROUTINES_CORRUPT, null) == null) {
+                store.edit().putString(KEY_ROUTINES_CORRUPT, raw).commit()
+            }
+        } catch (t: Throwable) {
+            // Even the quarantine can fail; loading must still not brick the module.
+            JarvisLog.warn("routines", "Quarantining corrupt routines failed too", t)
         }
     }
 
     fun save(context: Context, workflows: List<Workflow>) {
-        val array = JSONArray()
         // Stamped at the moment of writing: from here on, the stored hash describes exactly what
         // the engine will load back, so a later disagreement means the data changed on its own.
-        workflows.forEach { array.put(it.stamped().toJson()) }
+        // This is the editor's path — deliberately editing a routine re-stamps it here.
+        write(context, workflows.map { it.stamped() })
+    }
+
+    /** Writes [workflows] exactly as given, synchronously: a routine saved is a routine kept. */
+    private fun write(context: Context, workflows: List<Workflow>) {
+        val array = JSONArray()
+        workflows.forEach { array.put(it.toJson()) }
         prefs(context).edit()
             .putString(KEY_ROUTINES, array.toString())
             .putInt(KEY_SCHEMA, Workflow.SCHEMA)
-            .apply()
+            .commit()
     }
 
     fun upsert(context: Context, workflow: Workflow) {
@@ -237,6 +298,30 @@ object AutomationStore {
                     elseChildren = listOf(WorkflowStep(ActionType.SET_VOLUME, "35")),
                 ),
                 WorkflowStep(ActionType.DISMISS_NOTIFICATIONS),
+            ),
+        ),
+        Workflow(
+            id = "preset-call-unknown",
+            name = "ANNOUNCE · UNKNOWN CALLERS",
+            builtIn = true,
+            trigger = RoutineTrigger(TriggerKind.INCOMING_CALL),
+            steps = listOf(
+                WorkflowStep(
+                    action = ActionType.ANNOUNCE_CALLER,
+                    condition = Condition(ConditionType.CALLER_KIND, "unknown"),
+                ),
+            ),
+        ),
+        Workflow(
+            id = "preset-call-family",
+            name = "ANNOUNCE · FAMILY",
+            builtIn = true,
+            trigger = RoutineTrigger(TriggerKind.INCOMING_CALL),
+            steps = listOf(
+                WorkflowStep(
+                    action = ActionType.ANNOUNCE_CALLER,
+                    condition = Condition(ConditionType.CALLER_KIND, "starred"),
+                ),
             ),
         ),
     )

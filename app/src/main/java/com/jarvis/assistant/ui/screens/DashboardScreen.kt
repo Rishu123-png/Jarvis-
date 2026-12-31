@@ -125,6 +125,11 @@ fun DashboardScreen(
     onOpenModule: (HudModule) -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenActivity: () -> Unit,
+    /** Call secretary master switch, for the dashboard card. */
+    callSecretaryEnabled: Boolean = false,
+    /** The last screened call as one finished line, or null when nothing was screened yet. */
+    callSummaryLine: String? = null,
+    onOpenCallSecretary: () -> Unit = {},
 ) {
     var statusNoteIndex by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -305,6 +310,7 @@ fun DashboardScreen(
             HudPanel(
                 label = "THE DAY",
                 accent = IceBlue,
+                floatIndex = 0,
                 trailing = { HudChip(text = clock.label, accent = IceBlue) },
             ) {
                 DayRuler(
@@ -420,6 +426,7 @@ fun DashboardScreen(
             HudPanel(
                 label = "TODAY",
                 accent = ElectricCyan,
+                floatIndex = 1,
                 trailing = {
                     HudChip(
                         text = if (stepsToday == null) "NO SENSOR" else "$stepsToday STEPS",
@@ -543,6 +550,30 @@ fun DashboardScreen(
                     Spacer(Modifier.weight(1f))
                     TerminalLink(onClick = onOpenTerminal)
                 }
+            }
+        }
+
+        item(key = "calls") {
+            HudPanel(
+                label = "CALL SECRETARY",
+                accent = ElectricCyan,
+                trailing = {
+                    HudChip(
+                        text = if (callSecretaryEnabled) "ON" else "OFF",
+                        accent = if (callSecretaryEnabled) StatusGreen else TextMuted,
+                    )
+                },
+                modifier = Modifier.clickable(onClick = onOpenCallSecretary),
+            ) {
+                Text(
+                    text = callSummaryLine ?: if (callSecretaryEnabled) {
+                        "Screening armed. No calls screened yet."
+                    } else {
+                        "Off — tap to set up screening and announcements."
+                    },
+                    style = HudType.label.copy(fontSize = 9.sp, letterSpacing = 1.sp),
+                    color = TextMuted,
+                )
             }
         }
 

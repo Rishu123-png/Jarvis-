@@ -31,6 +31,20 @@ val releaseKeystorePath: String? = (
 val hasReleaseKeystore = releaseKeystorePath != null
 
 /*
+ * A release build that *must* be genuinely signed passes -PrequireReleaseSigning=true (tagged
+ * GitHub releases and the Codemagic release workflow do). Without a keystore that build fails
+ * here, loudly, instead of quietly shipping a debug-signed "release" nobody can update from the
+ * previous install. Plain local builds keep the forgiving fallback above.
+ */
+if (project.hasProperty("requireReleaseSigning") && !hasReleaseKeystore) {
+    throw GradleException(
+        "requireReleaseSigning is set but no release keystore was found. " +
+            "Set CM_KEYSTORE_PATH (or JARVIS_KEYSTORE_PATH) and its passwords, or drop the flag " +
+            "if a debug-signed build is really what you meant.",
+    )
+}
+
+/*
  * The offline voice model ("Hey Jarvis") is packed into the APK at build time, so installing the app
  * is enough. It is ~40 MB and is never committed: the folder is git-ignored and rebuilt on demand.
  *
@@ -203,8 +217,8 @@ android {
         applicationId = "com.jarvis.assistant"
         minSdk = 29
         targetSdk = 34
-        versionCode = 40
-        versionName = "1.0.1"
+        versionCode = 42
+        versionName = "1.1.0"
 
         /*
          * Everything JARVIS needs travels inside the APK, and this flag is what makes that true
@@ -276,20 +290,20 @@ android {
     }
 
     /*
-     * Android lint runs on every build in CI, but it does not stop one -- yet.
+     * Android lint runs on every build in CI, on debug *and* release variants.
      *
-     * This app has never been through lint, and a linter's first pass over a five-year-old codebase
-     * is a triage exercise, not a verdict: the largest group is always `MissingPermission`, which
-     * fires wherever a permission is checked by hand with a graceful fallback instead of by an
-     * annotation. Turning that into a red build on day one would teach everyone to ignore it.
-     *
-     * So errors are reported, not fatal. When the report is clean (or a baseline is committed),
-     * set `abortOnError = true` here and drop `continue-on-error` from the CI step: the gate then
-     * exists for real.
+     * The baseline file exists so the gate can become real in one step: pre-existing findings
+     * are recorded in app/lint-baseline.xml (generate or refresh it with
+     * `./gradlew :app:updateLintBaseline` on a machine with the Android SDK), and everything
+     * after that is new — and new is what a gate is for. Until that first baseline is generated
+     * and triaged, `abortOnError` stays off so the report is read rather than the build ignored;
+     * CI no longer hides lint failures behind `continue-on-error`, so a lint *crash* (as opposed
+     * to findings) fails the build either way.
      */
     lint {
+        baseline = file("lint-baseline.xml")
         abortOnError = false
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         warningsAsErrors = false
     }
 
@@ -362,8 +376,8 @@ dependencies {
      * access key, and runs on the device. JNA is its native bridge. The model (~40 MB) is not in the
      * APK: the app downloads it once, the first time the operator turns the wake word on.
      */
-    implementation("net.java.dev.jna:jna:5.18.1@aar")
-    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+    implementation("com.alphacephei:vosk-android:${libs.versions.vosk.get()}@aar")
 
     /*
      * Tests.

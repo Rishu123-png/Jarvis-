@@ -1,5 +1,6 @@
 package com.jarvis.assistant.device
 
+import com.jarvis.assistant.data.Bodies
 import com.jarvis.assistant.data.Summarise
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -205,8 +206,9 @@ object Research {
             }
             live = connection
             if (connection.responseCode !in 200..299) return null
-            val text = connection.inputStream.bufferedReader().use { it.readText() }
-            return if (text.length > MAX_BODY_CHARS) text.take(MAX_BODY_CHARS) else text
+            // Bounded at the stream: the answer is truncated to the same cap, but the memory
+            // is spent on the cap, not on whatever the endpoint chose to send.
+            return Bodies.readTextBounded(connection.inputStream, MAX_BODY_CHARS)
         } catch (t: Throwable) {
             return null
         } finally {

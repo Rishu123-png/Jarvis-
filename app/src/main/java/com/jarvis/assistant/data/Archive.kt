@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import com.jarvis.assistant.automation.RunHistory
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -22,11 +24,73 @@ import java.io.File
  * an export file travels by chat and email, and a file with an API key in it is a file that will
  * eventually be forwarded. The key is re-entered on the new phone in ten seconds; a leaked key is
  * somebody else's bill.
+ *
+ * **Restore is an allowlist, not a denylist.** The file arrives from outside the phone, so
+ * [decode] and [restore] only ever write buckets on [RESTORABLE_BUCKETS]. The sensitive buckets
+ * are excluded in *both* directions: the privacy PIN's salt and digest (`jarvis_privacy` — a
+ * four-digit PIN behind 120k PBKDF2 rounds is crackable offline from a forwarded file), the lock
+ * mode, the biometric switch, a planted pending confirmation, and the PC-core address
+ * (`jarvis_core`, which would silently repoint planning at somebody else's machine) can neither
+ * leave in an export nor be planted by an import. Bucket names are matched exactly, so a crafted
+ * name with separators or a look-alike spelling is simply not restorable.
+ *
+ * Two stores are not preferences and travel as labelled pseudo-buckets instead: the conversation
+ * log ([CONVERSATION_BUCKET], merged line by line), the vault notes ([VAULT_BUCKET]) and the run
+ * history ([RUN_HISTORY_BUCKET], both merged without DUPLICATING on a re-import).
  */
 object Archive {
 
-    /** Buckets that never leave the device. The AI key lives in this one, encrypted. */
-    private val EXCLUDED = setOf("jarvis_ai")
+    /**
+     * Buckets that never leave the device and can never be written by an import. The AI key lives
+     * in the first, encrypted; the rest hold a credential, a lock switch or a half-answered
+     * confirmation that an archive file has no business carrying.
+     */
+    private val EXCLUDED = setOf(
+        "jarvis_ai",
+        "jarvis_privacy",
+        "jarvis_lockgate",
+        "jarvis_biometrics",
+        "jarvis_confirm",
+        "jarvis_core",
+    )
+
+    /** The Vault's notes, as one JSON-array string under this bucket. See [Vault]. */
+    const val VAULT_BUCKET = "vault_notes"
+
+    /** The Room run history, as one JSON-array string under this bucket. See RunHistory. */
+    const val RUN_HISTORY_BUCKET = "run_history"
+
+    /** Buckets an import may write. Everything else — sensitive or merely unknown — is dropped. */
+    val RESTORABLE_BUCKETS: Set<String> = setOf(
+        "jarvis_automation",
+        "jarvis_triggers",
+        "jarvis_conversations",
+        "jarvis_dock",
+        "jarvis_knowledge",
+        "jarvis_research",
+        "jarvis_health",
+        "jarvis_notify_brain",
+        "jarvis_nudges",
+        "jarvis_reminders",
+        "jarvis_weather",
+        "jarvis_whereabouts",
+        "jarvis_tiles",
+        "jarvis_bubble",
+        "jarvis_brain",
+        "jarvis_voice_settings",
+        "jarvis_feelings",
+        "jarvis_followup",
+        "jarvis_growth",
+        "jarvis_language",
+        "jarvis_voice",
+        "jarvis_wake",
+        VAULT_BUCKET,
+        RUN_HISTORY_BUCKET,
+    ) + CONVERSATION_BUCKET
+
+    /** True when an archive may carry this bucket in either direction. */
+    fun isRestorableBucket(bucket: String): Boolean =
+        bucket in RESTORABLE_BUCKETS && bucket !in EXCLUDED
 
     /** Newest format first. A file that does not say which version it is cannot be trusted. */
     const val VERSION = 1
@@ -56,7 +120,7 @@ object Archive {
                     is Long -> entry.put("t", "l").put("v", value)
                     is Boolean -> entry.put("t", "b").put("v", value)
                     is Float -> entry.put("t", "f").put("v", value.toDouble())
-                    is Set<*> -> entry.put("t", "s").put("v", value.joinToString("\n") { it.toString() })
+                    is Set<*> -> entry.put("t", "set").put("v", value.joinToString("\n") { it.toString() })
                     else -> continue
                 }
                 entries.put(key, entry)
@@ -67,7 +131,13 @@ object Archive {
         return root.toString()
     }
 
-    /** The inverse. Null when the text is not a JARVIS archive at all. */
+    /**
+     * The inverse. Null when the text is not a JARVIS archive at all.
+     *
+     * Only [RESTORABLE_BUCKETS] survive decoding: a bucket an import may not write is dropped
+     * here, before any caller can act on it, so [restore] has a second line of defence rather
+     * than being the only one.
+     */
     fun decode(raw: String): Map<String, Map<String, Any>>? {
         val root = try {
             JSONObject(raw)
@@ -80,7 +150,7 @@ object Archive {
 
         val out = mutableMapOf<String, Map<String, Any>>()
         for (bucket in buckets.keys()) {
-            if (bucket in EXCLUDED) continue
+            if (!isRestorableBucket(bucket)) continue
             val entries = buckets.optJSONObject(bucket) ?: continue
             val values = mutableMapOf<String, Any>()
             for (key in entries.keys()) {
@@ -91,6 +161,9 @@ object Archive {
                     "l" -> entry.optLong("v")
                     "b" -> entry.optBoolean("v")
                     "f" -> entry.optDouble("v").toFloat()
+                    "set" -> entry.optString("v").let { text ->
+                        if (text.isEmpty()) emptySet<String>() else text.split("\n").toSet()
+                    }
                     else -> null
                 }
                 if (value != null) values[key] = value
@@ -106,7 +179,7 @@ object Archive {
         var keys = 0
         var skipped = 0
         for ((bucket, values) in snapshot) {
-            if (bucket in EXCLUDED) {
+            if (!isRestorableBucket(bucket)) {
                 skipped++
                 continue
             }
@@ -115,6 +188,15 @@ object Archive {
             keys += values.size
         }
         return Summary(buckets, keys, skipped)
+    }
+
+    /**
+     * What an import *would* write — the buckets and entry count, for the confirmation the
+     * settings screen now shows before anything is restored. Null when [raw] is not an archive.
+     */
+    fun preview(raw: String): Pair<Summary, List<String>>? {
+        val decoded = decode(raw) ?: return null
+        return summarise(decoded) to decoded.keys.sorted()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -148,7 +230,7 @@ object Archive {
     /** The conversation log travels as one text value, merged back in on restore. */
     private const val CONVERSATION_BUCKET = "conversation_log"
 
-    /** The file contents, ready to be shared. The full conversation log is included. */
+    /** The file contents, ready to be shared. The conversation log, vault notes and run history ride along. */
     fun export(context: Context): String {
         val buckets = snapshot(context).toMutableMap()
         val log = try {
@@ -157,6 +239,27 @@ object Archive {
             ""
         }
         if (log.isNotBlank()) buckets[CONVERSATION_BUCKET] = mapOf("jsonl" to log)
+
+        // The two stores that are not preferences. Without these the file was quietly not
+        // "everything": vault notes lived in a private file and run history in SQLite.
+        try {
+            val notes = Vault.notes(context)
+            if (notes.isNotEmpty()) {
+                buckets[VAULT_BUCKET] = mapOf("notes" to Vault.encode(notes))
+            }
+        } catch (t: Throwable) {
+            // A vault that cannot be read must not lose the rest of the archive.
+        }
+        try {
+            val runs = RunHistory.recent(context)
+            if (runs.isNotEmpty()) {
+                val array = JSONArray()
+                runs.forEach { array.put(it.toJson()) }
+                buckets[RUN_HISTORY_BUCKET] = mapOf("records" to array.toString())
+            }
+        } catch (t: Throwable) {
+            // History is a courtesy; the routines above it still travel.
+        }
         return encode(buckets)
     }
 
@@ -200,16 +303,32 @@ object Archive {
      * Additive on purpose: importing a backup must not delete anything the operator has saved since.
      * The one exception is that a key present in both wins for the archive, because that is what
      * "restore" means.
+     *
+     * Only [RESTORABLE_BUCKETS] are written — [decode] already dropped the rest, and the check is
+     * repeated here so this function stays safe even if it is ever handed a differently-decoded map.
+     * Callers are expected to show [preview] and get an explicit yes first.
      */
     fun restore(context: Context, raw: String): Summary? {
         val decoded = decode(raw) ?: return null
         var buckets = 0
         var keys = 0
         for ((bucket, values) in decoded) {
-            if (bucket in EXCLUDED) continue
+            if (!isRestorableBucket(bucket)) continue
             if (bucket == CONVERSATION_BUCKET) {
                 val text = values["jsonl"] as? String
                 if (text != null) keys += ConversationLog.merge(context, text)
+                buckets++
+                continue
+            }
+            if (bucket == VAULT_BUCKET) {
+                val text = values["notes"] as? String
+                if (text != null) keys += Vault.merge(context, text)
+                buckets++
+                continue
+            }
+            if (bucket == RUN_HISTORY_BUCKET) {
+                val text = values["records"] as? String
+                if (text != null) keys += RunHistory.merge(context, text)
                 buckets++
                 continue
             }
@@ -219,6 +338,10 @@ object Archive {
             for ((key, value) in values) {
                 when (value) {
                     is String -> editor.putString(key, value)
+                    is Set<*> -> editor.putStringSet(
+                        key,
+                        value.map { it.toString() }.toSet(),
+                    )
                     is Int -> editor.putInt(key, value)
                     is Long -> editor.putLong(key, value)
                     is Boolean -> editor.putBoolean(key, value)

@@ -52,10 +52,14 @@ workflows:
         script: |
           sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1 || true
           echo "SDK components ready"
+      - name: Repository guard and unit tests
+        script: |
+          python3 tools/guard.py
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee build-test.log
       - name: Build debug APK
         script: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee build-debug.log
+          ./gradlew --no-daemon --stacktrace -PrequireShizuku=true -PrequireVoskModel=true assembleDebug 2>&1 | tee build-debug.log
       - name: Report signature
         script: |
           APK=$(ls app/build/outputs/apk/debug/*.apk 2>/dev/null | head -1)
@@ -83,8 +87,9 @@ workflows:
   # ---------------------------------------------------------------------------------------
   # RELEASE — stable key. Create a keystore in Codemagic
   # (Team settings -> Code signing identities -> Android keystore); it is injected as the
-  # keystore_credentials group. With no keystore the build still succeeds and falls back to
-  # debug signing, with a loud warning in the log.
+  # keystore_credentials group. With no keystore this workflow FAILS (by design): it exists
+  # for the stable signature, and silently debug-signing would ship an APK that cannot update
+  # the previous install. Both workflows run tools/guard.py and the unit tests, like GitHub CI.
   # ---------------------------------------------------------------------------------------
   android-release:
     name: JARVIS · release APK
@@ -143,13 +148,19 @@ workflows:
             echo "Keystore ready ($(wc -c < "$CM_BUILD_DIR/keystore.jks" | tr -d ' ') bytes)"
           else
             rm -f "$CM_BUILD_DIR/keystore.jks"
-            echo "::warning::No keystore found. The release APK will be debug-signed."
-            echo "::warning::Add one in Team settings -> Code signing identities -> Android keystore."
+            echo "::error::No keystore found. This workflow exists for the stable signing key;"
+            echo "::error::a debug-signed APK from it could not be installed over the last release."
+            echo "::error::Add one in Team settings -> Code signing identities -> Android keystore."
+            exit 1
           fi
+      - name: Repository guard and unit tests
+        script: |
+          python3 tools/guard.py
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest 2>&1 | tee build-test.log
       - name: Build release APK
         script: |
           set -o pipefail
-          ./gradlew --no-daemon --stacktrace assembleRelease 2>&1 | tee build-release.log
+          ./gradlew --no-daemon --stacktrace -PrequireShizuku=true -PrequireVoskModel=true -PrequireReleaseSigning=true assembleRelease 2>&1 | tee build-release.log
       - name: Verify signature
         script: |
           APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)

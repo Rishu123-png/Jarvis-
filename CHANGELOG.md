@@ -4,6 +4,62 @@ All notable changes to JARVIS, newest first. Versions match `versionName` in `ap
 
 ---
 
+## 1.1.0 — versionCode 42
+
+**The phone can now screen its own calls.** A call secretary joins the routines engine: when a call
+comes in, JARVIS looks the number up, applies one small tested policy, and either lets it ring,
+cuts junk before the first ring, or — in focus hours — declines a stranger and texts back.
+
+- **ON INCOMING CALL routines.** A new trigger fires at ring start with the caller attached, so the
+  new `CALLER IS` and `CALL FROM` conditions branch on who is ringing. `ANNOUNCE CALLER` speaks the
+  name; the two built-in presets announce unknown callers and starred family.
+- **The policy is boring on purpose** (`CallPolicy` in `:engine`, JVM-tested): emergency numbers and
+  starred family always ring through, likely spam from unknown numbers is rejected silently, and in
+  focus hours strangers get the decline text. The master switch is off by default, every permission
+  is asked for on the Call Secretary screen, and off means the phone behaves exactly as before.
+- **Screening only, for now.** JARVIS is made the screening app in system settings and never answers
+  a call. The answer-and-talk tier (default-dialer role plus a device audio route) is designed in
+  `docs/CALL_SECRETARY.md` and is deliberately not claimed until a real device proves the audio path.
+- Catalog: 66 action types (61 actions + 5 control-flow), 13 conditions, 14 triggers.
+
+## 1.0.2 — versionCode 41
+
+**A security-release: what an imported file, a link, and a misheard word could do is now what they
+should.** An outside review went through the archive importer, the deep link, the confirmation
+policy, every network caller and the routine store, and built 41 changes. The ones that matter:
+
+- **An imported memory file can no longer plant the PIN or the lock.** Restore is an allowlist now:
+  security buckets (`jarvis_privacy`, `jarvis_lockgate`, `jarvis_core`, the AI key) are refused in
+  both directions, the settings screen previews exactly what a file would write, and nothing lands
+  until you tap **RESTORE IT**. Sets round-trip as sets — the muted-apps list no longer crashes the
+  notification listener after a restore.
+- **The archive is everything again:** vault notes, run history and the conversation log travel
+  inside it and merge back without duplicating.
+- **`jarvis://run/<id>` links run only from the unlocked app**, never ahead of the PIN, and the
+  scheme is no longer BROWSABLE — a web page cannot fire it on load. The guard fails the build if
+  that comes back.
+- **One confirmation policy.** Downloading, webhooks, deep links, capturing, and driving another
+  app's screen now ask for a yes — in voice exactly as they did in routines. Shell inverts to an
+  allowlist: the known switch-flips run at once, every other command asks.
+- **The screen agent checks its work:** a press must name something the screen observation actually
+  contained, Send/Pay/Delete-style labels and coordinate taps ask first, and password fields are
+  never read into what leaves the phone. The accessibility description now says what it does.
+- **Files open through a FileProvider**, not `file://`.
+- **Corrupt routine storage is quarantined**, not replaced by presets; the PIN and its lockout
+  counter are written synchronously; deleted-to-empty routines stay deleted.
+- **Every fetch shares one URL rule** (`UrlGuard` in `:engine`) and bounded reads — downloads and
+  the Shizuku/voice-model fallbacks re-validate every redirect hop, and the Gemini key moved from
+  the URL to a header.
+- **The conversation log has a retention ceiling**, run history imports its legacy rows properly
+  and no longer wipes itself on a schema bump, and swallowed failures now reach `JarvisLog` instead
+  of vanishing.
+- **CI grew teeth:** lint runs on debug + release without `continue-on-error` (baseline file
+  committed; first generation needs an SDK machine), actions are SHA-pinned, Dependabot watches
+  Gradle and Actions, Codemagic runs the guard and tests like GitHub CI, and a tagged release
+  without a signing keystore now fails instead of shipping debug-signed.
+
+Today: 60 suites and 560 tests, plus a new `:engine` suite for the URL rule. `versionCode` is 41.
+
 ## 1.0.1 — versionCode 40
 
 **The version number moves, and the file is tagged this time.** Everything below shipped between build

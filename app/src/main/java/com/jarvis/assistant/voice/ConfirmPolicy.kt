@@ -9,14 +9,24 @@ import java.util.Locale
  *
  * Everything else runs the moment it is said. These few do not, because a misheard word cannot be
  * taken back: a call that was placed, a message that reached someone, a contact or an event that was
- * written into the phone, or a shell command that wipes something.
+ * written into the phone, a file fetched from an address nobody checked, a photo taken of whatever
+ * was in front of the camera, a tap or typed text driven into another app, or a shell command.
+ *
+ * This used to be a shorter list, and the routine runner asked about a *different*, longer one
+ * (`ActionType.sensitive`) — so the same action was gated in a saved routine and ungated when
+ * spoken. The line now is deliberately drawn by consequence, not by friction: reversible,
+ * on-screen-until-you-tap things (opening an app, a dialer, a share sheet, navigation) still run
+ * at once, and everything that leaves the phone, writes a record, captures, drives another app's
+ * UI, or runs a shell command waits. Shell is the inverted case: the small allowlist of known
+ * switch-flips in [SAFE_SHELL_PREFIXES] runs at once, and every other command asks — a substring
+ * blocklist of "final" words was bypassable with `rm -r -f`, tabs, or `svc power reboot`.
  *
  * The check is on the planned step, before anything runs, so the question is asked once and the plan
  * is stored whole. There is no second guess after the yes.
  */
 object ConfirmPolicy {
 
-    /** Irreversible by nature: they reach another person or change the phone's records. */
+    /** Irreversible, external, capturing, or UI-driving by nature: always wait for a yes. */
     private val ALWAYS_ASK = setOf(
         ActionType.CALL_CONTACT,
         ActionType.DIAL_NUMBER,
@@ -24,9 +34,18 @@ object ConfirmPolicy {
         ActionType.MESSAGE_REPLY,
         ActionType.CONTACT_ADD,
         ActionType.CALENDAR_ADD,
+        ActionType.DOWNLOAD,
+        ActionType.WEBHOOK,
+        ActionType.DEEP_LINK,
+        ActionType.CAPTURE_PHOTO,
+        ActionType.SCREENSHOT,
+        ActionType.RECORD_NOTE,
+        ActionType.PRESS_TEXT,
+        ActionType.TYPE_TEXT,
+        ActionType.GLOBAL_ACTION,
     )
 
-    /** Shell is allowed in full, but these words cannot be undone. */
+    /** Shell is allowed in full, but these words cannot be undone. Kept for the question's wording. */
     private val FINAL_SHELL = listOf(
         "master_clear",
         "master clear",
@@ -41,8 +60,38 @@ object ConfirmPolicy {
         "uninstall",
     )
 
+    /**
+     * The shell commands that may run without asking: the exact switch-flips JARVIS itself issues
+     * for Wi-Fi, data, Bluetooth, airplane mode and brightness, plus read-only queries. Prefix
+     * match on the trimmed, lowercased command. Anything else — including a compound command that
+     * merely *starts* with a safe one and continues with `;` or `&&` into something else — asks.
+     */
+    private val SAFE_SHELL_PREFIXES = listOf(
+        "settings get",
+        "getprop",
+        "svc wifi enable",
+        "svc wifi disable",
+        "svc data enable",
+        "svc data disable",
+        "cmd wifi ",
+        "cmd bluetooth ",
+        "settings put global airplane_mode_on",
+        "settings put system screen_brightness",
+    )
+
     fun needsAsking(action: ActionType, param: String): Boolean =
-        action in ALWAYS_ASK || (action == ActionType.SHELL && shellIsFinal(param))
+        action in ALWAYS_ASK ||
+            (action == ActionType.SHELL && !shellIsSafe(param))
+
+    /** True for the allowlisted switch-flips and read-only queries above. Compound commands ask. */
+    fun shellIsSafe(command: String): Boolean {
+        val text = command.trim().lowercase(Locale.US)
+        if (text.isEmpty()) return false
+        if (text.contains(';') || text.contains("&&") || text.contains("||") || text.contains('`')) {
+            return false
+        }
+        return SAFE_SHELL_PREFIXES.any { text == it || text.startsWith("$it ") || text.startsWith(it) }
+    }
 
     fun shellIsFinal(command: String): Boolean {
         val text = command.lowercase(Locale.US)
@@ -116,6 +165,32 @@ object ConfirmPolicy {
                     hindi -> "\"$title\" कैलेंडर में जोड़ूँ? हाँ कहिए।"
                     hinglish -> "\"$title\" calendar mein add karun? Haan kahiye."
                     else -> "Add \"$title\" to your calendar? Say yes to add."
+                }
+            }
+
+            ActionType.DOWNLOAD, ActionType.WEBHOOK, ActionType.DEEP_LINK -> {
+                val where = step.param.split('|').firstOrNull()?.trim().orEmpty().take(60)
+                when {
+                    hindi -> "क्या मैं $where खोलूँ? हाँ कहिए।"
+                    hinglish -> "Kya main $where kholun? Haan kahiye."
+                    else -> "Fetch $where? Say yes to fetch it."
+                }
+            }
+
+            ActionType.CAPTURE_PHOTO, ActionType.SCREENSHOT, ActionType.RECORD_NOTE -> {
+                when {
+                    hindi -> "क्या मैं तस्वीर लूँ? हाँ कहिए।"
+                    hinglish -> "Kya main tasveer lun? Haan kahiye."
+                    else -> "Capture that? Say yes to capture it."
+                }
+            }
+
+            ActionType.PRESS_TEXT, ActionType.TYPE_TEXT, ActionType.GLOBAL_ACTION -> {
+                val what = step.param.trim().take(40).ifBlank { step.action.label }
+                when {
+                    hindi -> "क्या मैं स्क्रीन पर \"$what\" करूँ? हाँ कहिए।"
+                    hinglish -> "Kya main screen par \"$what\" karun? Haan kahiye."
+                    else -> "Do \"$what\" on screen? Say yes to continue."
                 }
             }
 

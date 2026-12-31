@@ -55,7 +55,6 @@ object CaptureBridge {
         if (target != null && !target.isCompleted) target.complete(Outcome(uri, error))
     }
 
-    fun isWaiting(): Boolean = pending != null
 }
 
 object QuickCapture {

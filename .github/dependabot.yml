@@ -1,0 +1,21 @@
+# Dependency updates, so the toolchain does not drift a year behind while nobody is looking.
+# Dependabot opens one PR per ecosystem directory per week; pins in gradle/libs.versions.toml
+# and the SHA-pinned actions in .github/workflows/build.yml are what it bumps.
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      gradle:
+        patterns:
+          - "*"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5

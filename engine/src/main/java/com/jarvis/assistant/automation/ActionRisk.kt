@@ -49,6 +49,8 @@ enum class ActionRisk(val severity: Int) {
             ActionType.CONTACT_ADD,
             ActionType.CALENDAR_ADD,
             ActionType.DOWNLOAD,
+            ActionType.DECLINE_CALL,
+            ActionType.DECLINE_WITH_MESSAGE,
         )
 
         /** Reads only. Nothing is written, sent or toggled. */

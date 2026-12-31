@@ -256,6 +256,4 @@ object ResearchTalk {
         )
     }
 
-    /** The desk's own words, used by the settings screen. */
-    fun dialCaption(mode: ResearchDesk.Mode): String = mode.caption
 }

@@ -12,6 +12,7 @@ import com.jarvis.assistant.data.ConversationLog
 import com.jarvis.assistant.data.PendingConfirm
 import com.jarvis.assistant.wake.WakePhrase
 import com.jarvis.assistant.data.Lane
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +45,9 @@ object VoiceController {
     private const val AUTO_DISMISS_MS = 2_400L
     private const val SAY_TIMEOUT_MS = 22_000L
     private const val FOLLOW_UP_TRANSCRIBE_MS = 30_000L
+
+    /** How long a screen-task confirmation stays open, for a spoken yes/no. */
+    private const val CONFIRM_WINDOW_MS = 6_000L
 
     /** Two seconds of 16 kHz mono 16-bit audio, the window the silence check looks at. */
     private const val TAIL_SAMPLES_BYTES = 16_000 * 2 * 2
@@ -585,8 +589,29 @@ object VoiceController {
     private suspend fun runScreenTask(context: Context, id: Int, goal: String): String? {
         appendStep(id, "SCREEN TASK", "READING THE SCREEN")
         val failure = try {
-            ScreenAgent.run(context, goal) { event -> appendAgentEvent(id, event.label, event.detail) }
+            ScreenAgent.run(
+                context,
+                goal,
+                confirm = { what ->
+                    // The screen loop asks out loud before anything irreversible: it says what
+                    // it is about to press, and only a clear yes lets it. Silence or anything
+                    // else stops the task — screen content must not be able to talk the loop
+                    // into pressing Send on the operator's behalf.
+                    sayAndWait(
+                        context,
+                        "About to $what. Say yes to continue.",
+                        SpokenLanguage.last(context).tag,
+                    )
+                    val heard = captureFollowUp(context, CONFIRM_WINDOW_MS)
+                    heard != null && ResearchTalk.isYes(heard)
+                },
+            ) { event -> appendAgentEvent(id, event.label, event.detail) }
+        } catch (e: CancellationException) {
+            // A cancelled task is cancelled, not failed: swallowing this would keep a stopped
+            // session's screen loop alive and report a stop the operator chose as an error.
+            throw e
         } catch (t: Throwable) {
+            com.jarvis.assistant.data.JarvisLog.warn("screen-task", "Screen task stopped", t)
             "The screen task stopped (${t.javaClass.simpleName})."
         }
         closeLastStep(id, failure == null)

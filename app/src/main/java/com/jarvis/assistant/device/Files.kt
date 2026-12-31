@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.jarvis.assistant.data.PhraseBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,19 +33,12 @@ object Files {
 
     data class Found(
         val name: String,
-        val uri: String,
+        /** Absolute path. Converted to a grantable content URI by [open] at tap time — never handed out as `file://`. */
+        val path: String,
         val folder: String,
         val bytes: Long,
         val modified: Long,
     ) {
-        val sizeLabel: String
-            get() = when {
-                bytes <= 0L -> ""
-                bytes < 1024 -> "$bytes B"
-                bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-                bytes < 1024L * 1024 * 1024 -> "${bytes / (1024 * 1024)} MB"
-                else -> "${bytes / (1024L * 1024 * 1024)} GB"
-            }
     }
 
     private const val MAX_RESULTS = 12
@@ -140,7 +134,7 @@ object Files {
                 hits.add(
                     Found(
                         name = name,
-                        uri = Uri.fromFile(child).toString(),
+                        path = child.absolutePath,
                         folder = child.parentFile?.absolutePath?.let { shortFolder(it) }.orEmpty(),
                         bytes = child.length(),
                         modified = child.lastModified(),
@@ -183,15 +177,17 @@ object Files {
                 while (cursor.moveToNext() && rows.size < limit * 2) {
                     val id = cursor.getLong(idIndex)
                     val name = cursor.getString(nameIndex) ?: continue
-                    val uri = Uri.withAppendedPath(
-                        MediaStore.Files.getContentUri("external"),
-                        id.toString(),
-                    )
                     val data = if (pathIndex >= 0) cursor.getString(pathIndex).orEmpty() else ""
                     rows.add(
                         Found(
                             name = name,
-                            uri = uri.toString(),
+                            // The content URI is rebuilt at open time from the path, never stored.
+                            path = data.ifBlank {
+                                Uri.withAppendedPath(
+                                    MediaStore.Files.getContentUri("external"),
+                                    id.toString(),
+                                ).toString()
+                            },
                             folder = if (data.isBlank()) "" else shortFolder(data.substringBeforeLast('/')),
                             bytes = cursor.getLong(sizeIndex),
                             modified = cursor.getLong(dateIndex) * 1000L,
@@ -223,20 +219,33 @@ object Files {
         }
     }
 
-    /** Opens a found file with whatever app owns its type, granting read access. */
-    fun open(context: Context, uriString: String, name: String): String? {
+    /**
+     * Opens a found file with whatever app owns its type, granting read access.
+     *
+     * A `file://` URI handed to another app throws `FileUriExposedException` from a targetSdk-24+
+     * sender, so paths go through [FileProvider] (provider_paths.xml) and get an explicit
+     * per-URI read grant on this intent only. A path that is not under a configured root simply
+     * fails here and the operator is told, rather than the raw file URI ever escaping.
+     */
+    fun open(context: Context, pathOrUri: String, name: String): String? {
         return try {
-            val uri = Uri.parse(uriString)
-            val mime = context.contentResolver.getType(uri) ?: mimeFor(name)
-            val intent = if (uri.scheme == "file") {
-                // A raw file path cannot be granted through a URI permission, so it goes through
-                // the FileProvider-free ACTION_VIEW route that most viewers accept.
-                Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
-            } else {
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, mime)
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val parsed = Uri.parse(pathOrUri)
+            val uri = when (parsed.scheme) {
+                "content" -> parsed
+                else -> {
+                    val file = File(parsed.path ?: pathOrUri)
+                    if (!file.canRead()) return "No app on this phone can open $name."
+                    FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        file,
+                    )
+                }
             }
+            val mime = context.contentResolver.getType(uri) ?: mimeFor(name)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             null
         } catch (t: Throwable) {

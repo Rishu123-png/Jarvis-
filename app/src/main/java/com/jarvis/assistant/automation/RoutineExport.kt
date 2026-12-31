@@ -50,7 +50,32 @@ object RoutineLinks {
     }
 
     /**
-     * Runs the routine a link points at.
+     * A link that arrived while the app was locked, waiting for the unlock.
+     *
+     * The link is handled where no lock exists yet — `MainActivity.onCreate`, before the Compose
+     * gate is even drawn — so running it there executed routines behind the operator's PIN.
+     * Instead the entry point only *defers* the id here, and the app shell consumes it once it
+     * is unlocked and on screen, where the confirmation card for any sensitive step is visible.
+     * In-memory only by design: a process death drops the pending link rather than replaying it.
+     */
+    @Volatile
+    private var pendingId: String? = null
+
+    /** Records a link's routine id for consumption after unlock. Blank ids are ignored. */
+    fun defer(id: String?) {
+        pendingId = id?.takeIf { it.isNotBlank() }
+    }
+
+    /** The deferred routine id, cleared as it is taken. Null when nothing is waiting. */
+    fun takePending(): String? {
+        val id = pendingId
+        pendingId = null
+        return id
+    }
+
+    /**
+     * Runs the routine a link points at. Only the unlocked app shell may call this (see
+     * [defer]): a link from outside must never be able to run anything behind the lock.
      *
      * Returns false when the id is unknown, so the caller can say so instead of opening the board onto
      * a routine that no longer exists — ids are stable across edits, but a link can outlive one.

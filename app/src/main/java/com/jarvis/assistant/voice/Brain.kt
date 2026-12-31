@@ -121,10 +121,6 @@ object Brain {
         prefs(context).edit().putString(KEY_THREAD, array.toString()).apply()
     }
 
-    fun forgetThread(context: Context) {
-        prefs(context).edit().remove(KEY_THREAD).apply()
-    }
-
     /** Everything, gone. Offered from settings because a memory you cannot clear is not a gift. */
     fun forget(context: Context) {
         prefs(context).edit().clear().apply()

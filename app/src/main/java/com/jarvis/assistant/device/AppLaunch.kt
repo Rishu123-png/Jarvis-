@@ -82,19 +82,6 @@ object AppLaunch {
         }
     }
 
-    /** Launches a package by name (used by the OPEN_APP action). */
-    fun launchPackage(context: Context, pkg: String, activity: String?): Outcome {
-        val intent = if (!activity.isNullOrBlank()) {
-            Intent(Intent.ACTION_MAIN)
-                .setClassName(pkg, activity)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } else {
-            launchIntent(context, pkg)
-        } ?: return Outcome.Failed("$pkg is not installed")
-
-        return start(context, intent, appLabel(context, pkg))
-    }
-
     fun appLabel(context: Context, pkg: String): String = try {
         val pm = context.packageManager
         pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()

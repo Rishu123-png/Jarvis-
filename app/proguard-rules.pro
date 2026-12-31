@@ -36,7 +36,9 @@
 
 -keep class moe.shizuku.** { *; }
 -keep class rikka.shizuku.** { *; }
--keep class com.jarvis.assistant.shizuku.** { *; }
+# The shell user-service's own package (see IShellService.aidl): Shizuku loads the service by
+# class name in its own process, so the Stub must keep its name there.
+-keep class com.jarvis.assistant.shell.** { *; }
 -dontwarn moe.shizuku.**
 -dontwarn rikka.shizuku.**
 
@@ -55,8 +57,11 @@
 -keep class * extends android.appwidget.AppWidgetProvider
 -keep class * extends android.content.BroadcastReceiver
 
-# The AIDL interface Shizuku's user service is described by.
--keep class com.jarvis.assistant.shizuku.IUserService { *; }
+# The AIDL interface Shizuku's user service is described by. (An earlier version of this file
+# kept a `...assistant.shizuku.IUserService` that never existed; the real interface is in the
+# shell package, and the generic IInterface keep below was the only thing covering it.)
+-keep class com.jarvis.assistant.shell.IShellService { *; }
+-keep class com.jarvis.assistant.shell.IShellService$Stub { *; }
 -keep class * implements android.os.IInterface { *; }
 
 # ---------------------------------------------------------------------------------------------

@@ -185,20 +185,6 @@ object CalendarBridge {
         }
     }
 
-    fun openCalendar(context: Context): Intent? {
-        val millis = System.currentTimeMillis()
-        return try {
-            Intent(Intent.ACTION_VIEW)
-                .setDataAndType(
-                    ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, millis),
-                    "vnd.android.cursor.item/event",
-                )
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        } catch (t: Throwable) {
-            null
-        }
-    }
-
     /** "4:00 PM" — the clock part only, for a line that already says the day. */
     fun clockOf(millis: Long): String = try {
         Instant.ofEpochMilli(millis)
