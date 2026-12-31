@@ -44,6 +44,7 @@ jobs:
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           echo "::error::DIAG sdkmanager version: $(sdkmanager --version 2>&1 | head -1)"
           # The platform is load-bearing (compileSdk 37). Capture sdkmanager's own words.
