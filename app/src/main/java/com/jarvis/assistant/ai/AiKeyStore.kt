@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import com.jarvis.assistant.data.UrlGuard
 
 /**
  * Encrypted-at-rest storage for the operator's API key.

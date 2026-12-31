@@ -63,7 +63,7 @@ fun HudPanel(
     val floatModifier = if (floatIndex >= 0) Modifier.floatY(floatIndex) else Modifier
     Column(
         modifier = modifier
-            .floatModifier
+            .then(floatModifier)
             .shadow(6.dp, PanelShape)
             .background(glassBrush(), PanelShape)
             .border(1.dp, borderBrush(accent), PanelShape)
