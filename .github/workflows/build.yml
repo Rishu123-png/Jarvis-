@@ -135,11 +135,12 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --console=plain testDebugUnitTest 2>&1 | tee build.log
 
-      # Tagged builds must be genuinely signed (see -PrequireReleaseSigning below). When the
-      # four KEYSTORE_* secrets are configured, materialise the keystore and expose it under
-      # the JARVIS_KEYSTORE_* names app/build.gradle.kts already reads. Without the secrets
-      # the materialise step is skipped and a tagged build fails loudly instead of
-      # debug-signing. (The secrets context cannot be used in an `if:` directly — hence the probe.)
+      # Tagged builds should be genuinely signed. When the four KEYSTORE_* secrets are
+      # configured, materialise the keystore and expose it under the JARVIS_KEYSTORE_* names
+      # app/build.gradle.kts already reads, and the build step below then *requires* real
+      # signing. Without the secrets the build proceeds on the debug-signing fallback behind
+      # a loud warning — a deliberate operator choice for personal releases, never silent.
+      # (The secrets context cannot be used in an `if:` directly — hence the probe.)
       - name: Check release keystore secrets
         id: keystore
         env:
@@ -167,12 +168,18 @@ jobs:
           echo "Release keystore materialised from secrets."
 
       - name: Build debug + release APKs
+        env:
+          KEYSTORE_CONFIGURED: ${{ steps.keystore.outputs.configured }}
         run: |
           set -o pipefail
           SIGNING_FLAG=""
           if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
-            SIGNING_FLAG="-PrequireReleaseSigning=true"
-            echo "Tagged release: a missing keystore will fail this build rather than debug-sign it."
+            if [ "$KEYSTORE_CONFIGURED" = "true" ]; then
+              SIGNING_FLAG="-PrequireReleaseSigning=true"
+              echo "Tagged release with keystore secrets: genuine release signing is required."
+            else
+              echo "::warning::Tagged release WITHOUT keystore secrets: building DEBUG-SIGNED. This APK cannot upgrade a differently-signed install in place — uninstall the previous build first."
+            fi
           fi
           ./gradlew --no-daemon --console=plain -PrequireShizuku=true -PrequireVoskModel=true $SIGNING_FLAG \
             assembleDebug assembleRelease assembleDebugAndroidTest 2>&1 | tee -a build.log
@@ -382,8 +389,10 @@ jobs:
           body: |
             **JARVIS ${{ env.VERSION }} · versionCode ${{ env.CODE }}.**
 
-            Install this over an older JARVIS — the signing key is the same, so it upgrades in place,
-            and your routines, memory and settings survive.
+            Install the release APK below. Builds signed with the project's release keystore
+            upgrade in place — routines, memory and settings survive. A debug-signed build
+            (no keystore secrets configured) carries a different signature: uninstall the
+            previous JARVIS first, knowing that data held only on the phone will be lost.
 
             | File | What it is |
             |---|---|
