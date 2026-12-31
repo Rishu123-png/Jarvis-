@@ -65,18 +65,19 @@ jobs:
           unzip -q /tmp/platform37.zip -d /tmp/plat37
           INNER=$(find /tmp/plat37 -maxdepth 2 -name android.jar | head -1 | xargs -r dirname)
           echo "Platform contents: $INNER"
-          rm -rf "$SDK_ROOT/platforms/android-37"
+          rm -rf "$SDK_ROOT/platforms/android-37.1" "$SDK_ROOT/platforms/android-37"
+          cp -r "$INNER" "$SDK_ROOT/platforms/android-37.1"
           cp -r "$INNER" "$SDK_ROOT/platforms/android-37"
           sdkmanager "platform-tools" 2>&1 | tail -2 || true
           # Some platform revisions ship source.properties without an ApiLevel key, in
           # which case AGP falls back to the directory name (37.0) and the 37.1-required
           # libraries still fail. Normalize both spellings to the zip's revision.
-          PROPS="$SDK_ROOT/platforms/android-37/source.properties"
+          PROPS="$SDK_ROOT/platforms/android-37.1/source.properties"
           [ -f "$PROPS" ] || : > "$PROPS"
           grep -q '^ApiLevel=' "$PROPS" || echo "ApiLevel=$MINOR" >> "$PROPS"
           grep -q '^AndroidVersion.ApiLevel=' "$PROPS" || echo "AndroidVersion.ApiLevel=$MINOR" >> "$PROPS"
           echo "::error::PLATPROP $(tr '\n' ';' < "$PROPS")"
-          if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
+          if [ ! -f "$SDK_ROOT/platforms/android-37.1/android.jar" ]; then
             echo "::error::platforms/android-37 install failed; zip contents were:"
             find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
             exit 1

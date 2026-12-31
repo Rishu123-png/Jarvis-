@@ -22,7 +22,13 @@ plugins {
  */
 android {
     namespace = "com.jarvis.assistant.engine"
-    compileSdk = 37 // matches :app; the libraries it compiles against require 37
+    // Matches :app exactly, minor included: AGP 9 requires a consumer to compile
+    // against at least what its libraries were built with, and vice versa.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 29
