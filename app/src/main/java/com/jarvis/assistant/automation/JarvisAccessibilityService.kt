@@ -1,5 +1,6 @@
 package com.jarvis.assistant.automation
 
+import androidx.annotation.RequiresApi
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
@@ -241,6 +242,9 @@ class JarvisAccessibilityService : AccessibilityService() {
                 ?: (null to "The screenshot timed out.")
         }
 
+        // Only reachable from takeScreenshot callbacks; both callers return early below
+        // API 30, which is what makes this declaration honest rather than hopeful.
+        @RequiresApi(Build.VERSION_CODES.R)
         private fun saveScreenshot(
             context: Context,
             result: AccessibilityService.ScreenshotResult,

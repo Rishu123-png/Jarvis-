@@ -1,5 +1,8 @@
 package com.jarvis.assistant.device
 
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -105,6 +108,10 @@ object LockGate {
     fun postNotice(context: Context, lines: List<String>): Boolean {
         val body = lines.filter { it.isNotBlank() }.take(3).joinToString(" · ")
         if (body.isBlank()) return false
+        // POST_NOTIFICATIONS is a runtime permission from API 33; older versions notify freely.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
 

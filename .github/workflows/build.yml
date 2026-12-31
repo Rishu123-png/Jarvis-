@@ -58,8 +58,7 @@ jobs:
           [ -n "$ZIP" ] || ZIP=$(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tail -1 || true)
           MINOR=$(basename "$ZIP" | grep -oE '37\.[0-9]+' | head -1 || true)
           [ -n "$MINOR" ] || MINOR=37.0
-          echo "::error::PLATZIP chosen=$ZIP"
-          echo "::error::PLATALL $(grep -oE 'platform-37[^"< ]*\.zip' /tmp/repo.xml | sort -uV | tr '\n' ' ')"
+          echo "Installing Android platform from $ZIP"
           curl -sSLo /tmp/platform37.zip "https://dl.google.com/android/repository/$ZIP"
           mkdir -p /tmp/plat37 "$SDK_ROOT/platforms"
           unzip -q /tmp/platform37.zip -d /tmp/plat37
@@ -76,7 +75,6 @@ jobs:
           [ -f "$PROPS" ] || : > "$PROPS"
           grep -q '^ApiLevel=' "$PROPS" || echo "ApiLevel=$MINOR" >> "$PROPS"
           grep -q '^AndroidVersion.ApiLevel=' "$PROPS" || echo "AndroidVersion.ApiLevel=$MINOR" >> "$PROPS"
-          echo "::error::PLATPROP $(tr '\n' ';' < "$PROPS")"
           if [ ! -f "$SDK_ROOT/platforms/android-37.1/android.jar" ]; then
             echo "::error::platforms/android-37 install failed; zip contents were:"
             find /tmp/plat37 -maxdepth 3 | head -30 | while IFS= read -r l; do echo "::error::PLAT ${l}"; done
@@ -219,7 +217,8 @@ jobs:
           import xml.etree.ElementTree as ET
           errors = []
           warnings = 0
-          for path in sorted(glob.glob("app/build/reports/lint-results-*.xml")):
+          files = sorted(glob.glob("app/build/reports/lint-results-*.xml") + glob.glob("engine/build/reports/lint-results-*.xml"))
+          for path in files:
               for issue in ET.parse(path).getroot().iter("issue"):
                   severity = issue.get("severity")
                   if severity == "Error":
@@ -230,6 +229,7 @@ jobs:
                       warnings += 1
           for line in errors[:50]:
               print(f"::error::{line}")
+          print(f"::warning::LINTTOTAL errors={len(errors)} warnings={warnings} files={len(files)}")
           print(f"lint: {len(errors)} error(s) (blocking), {warnings} warning(s) (advisory)")
           sys.exit(1 if errors else 0)
           PYEOF

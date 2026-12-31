@@ -1,5 +1,7 @@
 package com.jarvis.assistant.device
 
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
@@ -231,6 +233,10 @@ object Downloads {
     }
 
     private fun notifyProgress(context: Context, name: String, written: Long, total: Long) {
+        // POST_NOTIFICATIONS is a runtime permission from API 33; older versions notify freely.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
         try {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (Build.VERSION.SDK_INT >= 26) {

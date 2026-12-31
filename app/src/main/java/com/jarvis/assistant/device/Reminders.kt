@@ -1,5 +1,7 @@
 package com.jarvis.assistant.device
 
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -176,6 +178,12 @@ object Reminders {
             .setAutoCancel(true)
             .setContentIntent(content)
             .build()
+
+        // POST_NOTIFICATIONS is a runtime permission from API 33; older versions notify freely.
+        // (The try/catch below stays: the permission can still be revoked in between.)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
 
         try {
             NotificationManagerCompat.from(context).notify(reminder.id.hashCode(), notification)
