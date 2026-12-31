@@ -115,8 +115,12 @@ jobs:
             grep -E "^e: |FAILED|FAILURE|What went wrong|error:|AssertionError|expected|but was|at com\.jarvis|Caused by|Could not|tests completed|Test process|Execution failed|daemon|non-zero|finished with" build.log | head -40 | while IFS= read -r line; do
               echo "::error::${line}"
             done
-            echo "--- build.log tail (cause lives here) ---"
-            tail -50 build.log | while IFS= read -r line; do
+            echo "--- What went wrong block (the cause lives here) ---"
+            awk '/^\* What went wrong:/{f=1} f{print} f&&/^$/{c++; if(c>=2) exit}' build.log | head -60 | while IFS= read -r line; do
+              echo "::error::CAUSE ${line}"
+            done
+            echo "--- build.log tail ---"
+            tail -250 build.log | while IFS= read -r line; do
               echo "::error::LOG ${line}"
             done
           fi
