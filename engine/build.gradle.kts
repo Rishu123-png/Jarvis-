@@ -22,7 +22,7 @@ plugins {
  */
 android {
     namespace = "com.jarvis.assistant.engine"
-    compileSdk = 36 // matches :app; the libraries it compiles against require 36
+    compileSdk = 37 // matches :app; the libraries it compiles against require 37
 
     defaultConfig {
         minSdk = 29
