@@ -4,7 +4,9 @@ import java.util.zip.ZipInputStream
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // Kotlin support is built into AGP 9.0+ — the standalone
+    // 'org.jetbrains.kotlin.android' plugin must not be applied (it errors).
+    // The Compose compiler plugin stays: AGP does not supply it.
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }

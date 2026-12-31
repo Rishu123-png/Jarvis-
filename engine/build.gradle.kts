@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    // Kotlin support is built into AGP 9.0+, so there is deliberately no
+    // 'org.jetbrains.kotlin.android' alias here (applying it is an error).
 }
 
 /**
