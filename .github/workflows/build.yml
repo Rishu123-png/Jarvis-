@@ -45,16 +45,25 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          # The platform is load-bearing (compileSdk 37); if it cannot be installed the build
-          # cannot proceed, so fail loudly AND say what the repository actually offered.
-          if ! sdkmanager "platforms;android-37" "platform-tools" 2>&1 | tail -5; then
-            echo "::error::platforms;android-37 install failed; available android-3x platforms:"
-            sdkmanager --list 2>/dev/null | grep -E "platforms;android-3[0-9]" | head -20 | while IFS= read -r l; do echo "::error::SDK ${l}"; done
-            exit 1
+          # The platform is load-bearing (compileSdk 37). New API platforms sometimes ship on
+          # the preview channel first, so: stable channel, then --channel=3, then fail loudly
+          # with what the repository actually offered (sdkmanager output as annotations).
+          install_platform() {
+            sdkmanager "$@" "platforms;android-37" "platform-tools" 2>&1 | tail -5
+          }
+          if ! install_platform; then
+            echo "::error::stable channel could not install platforms;android-37; retrying on preview channel (--channel=3)"
+            if ! install_platform --channel=3; then
+              echo "::error::platforms;android-37 unavailable on stable and preview channels; repository says:"
+              sdkmanager --list --channel=3 > /tmp/sdk-list.txt 2>&1 || true
+              grep -E "platforms;android-3[0-9]|build-tools;3[6-9]" /tmp/sdk-list.txt | head -30 | while IFS= read -r l; do echo "::error::SDK ${l}"; done
+              tail -15 /tmp/sdk-list.txt | while IFS= read -r l; do echo "::error::SDKRAW ${l}"; done
+              exit 1
+            fi
           fi
           # Build-tools exact versions come and go; never let the pin sink the build.
           # AGP downloads its own default if this one is absent.
-          sdkmanager "build-tools;37.0.0" 2>&1 | tail -3 || echo "::warning::build-tools;37.0.0 not installed; AGP default will be used"
+          sdkmanager --channel=3 "build-tools;37.0.0" 2>&1 | tail -3 || echo "::warning::build-tools;37.0.0 not installed; AGP default will be used"
           BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/37* 2>/dev/null | sort -V | tail -1)
           [ -n "$BT_DIR" ] || BT_DIR=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -1)
           export PATH="$SDK_ROOT/cmdline-tools/latest/bin:$BT_DIR:$PATH"
